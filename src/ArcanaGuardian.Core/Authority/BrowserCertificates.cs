@@ -134,7 +134,11 @@ public sealed class BrowserCertificates
         }
     }
 
-    public void Run(string action, bool permitPrompt, string? chromium, string? firefox, TextWriter output)
+    /// <param name="inspectionOnly">
+    /// For a disposable certificate that nobody will import by hand (the self-check). Only then may preparation record no trust destination.
+    /// The command line never sets it, so a person's preparation always has a recorded destination.
+    /// </param>
+    public void Run(string action, bool permitPrompt, string? chromium, string? firefox, TextWriter output, bool inspectionOnly = false)
     {
         if (action is not ("status" or "prepare" or "setup" or "prepare-replacement" or "replace" or "remove" or "retire-target"))
         {
@@ -233,7 +237,7 @@ public sealed class BrowserCertificates
             throw new BrowserCertificateException("Select separate NSS databases for Chromium and Firefox.");
         }
 
-        if (candidate.Targets.Length == 0)
+        if (candidate.Targets.Length == 0 && !(inspectionOnly && action == "prepare"))
         {
             throw new BrowserCertificateException("Select a Chromium NSS database or a Firefox profile using --chromium-nss or --firefox-nss. " +
                 "Preparation is for importing the certificate by hand, so its destination has to be recorded first.");

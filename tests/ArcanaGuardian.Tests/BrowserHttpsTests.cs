@@ -536,6 +536,11 @@ internal static class BrowserHttpsTests
                 Console.WriteLine("  SKIP browser HTTPS Linux target-free preparation check: Windows and macOS always record their OS store");
             }
 
+            certificates.Run("prepare", false, null, null, TextWriter.Null, inspectionOnly: true);
+            check(!Refused(() => { using var prepared = certificates.OpenPreparedForTest(); }),
+                "browser HTTPS lifecycle: an explicit inspection-only preparation needs no trust destination");
+            Run("remove");
+
             // Status keeps expiry, key and trust apart and never claims trust is gone when that is unknown.
             Run("setup");
             using var statusLeaf = certificates.Open();
