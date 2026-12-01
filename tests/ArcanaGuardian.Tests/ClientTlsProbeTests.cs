@@ -161,7 +161,7 @@ internal static class ClientTlsProbeTests
     /// <summary>Where machine transport is not available: the host's client and the pairing client refuse at once, with the reason, and nothing is connected.</summary>
     private static async Task MacRefusal(Action<bool, string> check, string unsupported)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-tlsrefuse-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "ag-tlsrefuse-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
         try
         {
@@ -221,7 +221,7 @@ internal static class ClientTlsProbeTests
             return;
         }
 
-        string root = Path.Combine(Path.GetTempPath(), "ws-tlsprobe-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "ag-tlsprobe-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
         try
         {

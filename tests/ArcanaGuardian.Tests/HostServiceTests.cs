@@ -147,12 +147,12 @@ internal static class HostServiceTests
         }
 
         /// <summary>The command line's endpoint of a test service: Windows, a named pipe of its own; Linux and macOS, a socket in a private directory of its own.</summary>
-        internal static LocalEndpoint TestEndpoint() => OperatingSystem.IsWindows() ? LocalEndpoint.NamedPipe("ws-test-" + Guid.NewGuid().ToString("N")) : LocalEndpoint.UnixSocket(NewSocketDirectory());
+        internal static LocalEndpoint TestEndpoint() => OperatingSystem.IsWindows() ? LocalEndpoint.NamedPipe("ag-test-" + Guid.NewGuid().ToString("N")) : LocalEndpoint.UnixSocket(NewSocketDirectory());
 
         /// <summary>A private socket directory of its own for one test service (short, because socket paths are limited to about 100 bytes).</summary>
         internal static string NewSocketDirectory()
         {
-            string directory = Path.Combine(Path.GetTempPath(), "ws-" + Guid.NewGuid().ToString("N")[..8]);
+            string directory = Path.Combine(Path.GetTempPath(), "ag-" + Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(directory);
             if (!OperatingSystem.IsWindows())
             {
@@ -390,7 +390,7 @@ internal static class HostServiceTests
     }
     public static async Task Run(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-host-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-host-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         try
         {

@@ -35,7 +35,7 @@ internal static class ProviderRefreshTests
 
     private sealed class Rig : IDisposable
     {
-        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ws-providerrefresh-" + Guid.NewGuid().ToString("N"));
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ag-providerrefresh-" + Guid.NewGuid().ToString("N"));
         private readonly Dictionary<int, SoftwareSigningKey> _signing = [];
         private readonly Dictionary<Guid, FakeProviderAdapter> _adapters = [];
 
@@ -618,7 +618,7 @@ internal static class ProviderRefreshTests
             }, rig.Invalidation, rig.Clock, rig.Logger, (_, _) => Task.CompletedTask);
             await counting.TickAsync(CancellationToken.None);
             int withInstance = asked;
-            ProviderStore empty = new(AuthorityStore.InFolder(Path.Combine(Path.GetTempPath(), "ws-providerrefresh-empty-" + Guid.NewGuid().ToString("N"))));
+            ProviderStore empty = new(AuthorityStore.InFolder(Path.Combine(Path.GetTempPath(), "ag-providerrefresh-empty-" + Guid.NewGuid().ToString("N"))));
             ProviderRefresher bare = new(empty, rig.Retriever, rig.Cache, () =>
             {
                 asked++;

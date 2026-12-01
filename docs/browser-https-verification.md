@@ -37,6 +37,20 @@ From the repository root, run `scripts/verify-all.ps1 -KeepGoing`. The disposabl
 - On Linux or WSL with NSS tooling and Playwright Chromium available, create an isolated browser user environment and SQL NSS database, then run `dotnet run --project tests/ArcanaGuardian.E2E -- --browser-https /absolute/path/to/nssdb`. Use the NSS directory the launched Chromium actually reads. The runner checks production HTTPS and uses disposable browser contexts.
 - On Linux or WSL with Playwright Firefox available, initialize an isolated Firefox profile as a SQL NSS database and run `dotnet run --project tests/ArcanaGuardian.E2E -- --browser-https firefox /absolute/path/to/profile`. This verifies HTTPS after setup and replacement.
 
+## Post-merge hardening
+
+Implemented and covered by `BrowserHttps` unit checks (simulated trust stores, so they run on every OS):
+
+- Cleanup inspects every recorded trust target of each generation, not only confirmed ones. Regression checks interrupt setup and replacement after the trust store changed but before the journal recorded confirmation, then require `remove` to clear that trust while leaving unrelated entries alone.
+- `prepare` and `prepare-replacement` record the intended trust destinations before any manual import, so `remove` cleans up a certificate imported by hand even when `setup` never ran. Windows and Linux paths are checked through the simulated store; the macOS login-keychain path has not been run on macOS.
+- `retire-target` drops a browser profile only when it is confirmed deleted. Checks cover an unavailable profile blocking replacement, an inaccessible profile refusing to be retired, a profile that still trusts the certificate refusing, and replacement succeeding after a confirmed-deleted profile is retired.
+- `status` reports integrity, expiry, private key, trust and a state-specific next step separately for active, pending and retired generations. The private-key check is skipped on Windows in the unit run because CNG keys are not file backed.
+- Journal and certificate writes flush the file, rename it, and on Linux flush the directory. Orphaned `.new` files are removed by cleanup. Windows and macOS rely on the file flush and the filesystem's metadata journal for the rename (see the architecture document); sudden power loss was reasoned about but not reproduced.
+
+Ordinary Playwright scenarios still use the in-process HTTP fixture (`HttpBrowserFixture`, an internal option that production cannot set). They need the RP ID `localhost`, many assert on it, and an HTTPS run needs a browser that trusts a disposable certificate. Rather than rewrite them, the production HTTPS scenario (`--browser-https`) covers the HTTPS-specific surface with ordinary certificate validation: Secure cookies, exact Host and Origin, listener separation, plaintext refusal, wrong-hostname rejection, Quick Start, administrator and approval-only passkeys, lock and unlock, approval-only authorization, recovery and replacement. The Linux CI job now runs it automatically for Chromium and Firefox in disposable NSS databases under an isolated `HOME`; the Windows runs stay manual because they need OS trust confirmation. The CI step is new and its results are recorded on the pull request, not here.
+
+Not done in this pass: Windows Firefox, macOS (Safari and Chromium), physical or synchronized passkeys, and the WSL client against a Windows authority. No Go toolchain, Windows Firefox, macOS or WSL .NET and NSS tooling is installed on the verification machine, so the desktop companion `go vet` and `go test`, Windows Firefox WebAuthn and Linux Firefox WebAuthn remain NOT TESTED. SPA consolidation of the standalone ceremony routes is deferred as the separate workstream described below.
+
 ## Review boundaries
 
 ### Browser surfaces and ceremony inventory

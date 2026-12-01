@@ -387,7 +387,7 @@ internal static class RemoteLaunchTests
             return;
         }
 
-        string root = Path.Combine(Path.GetTempPath(), "ws-rlaunch-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "ag-rlaunch-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
         string logs = Path.Combine(root, "logs");
         Capture capture = new();

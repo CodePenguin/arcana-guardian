@@ -19,7 +19,7 @@ internal static class ProviderNamespaceTests
 
     private sealed class Rig : IDisposable
     {
-        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ws-providerns-" + Guid.NewGuid().ToString("N"));
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ag-providerns-" + Guid.NewGuid().ToString("N"));
 
         public Rig()
         {

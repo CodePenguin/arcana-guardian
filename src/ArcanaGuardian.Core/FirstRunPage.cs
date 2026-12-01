@@ -513,7 +513,7 @@ internal static class ConfigPageHtml
                 if (start.quickStart && data.quickStart) {
                     var signedIn = typeof data.antiForgery === "string";
                     if (signedIn) {
-                        try { sessionStorage.setItem("ws.session-secret", data.antiForgery); }
+                        try { sessionStorage.setItem("ag.session-secret", data.antiForgery); }
                         catch (error) { signedIn = false; }
                     }
                     finish(signedIn ? "This device is trusted and the service is unlocked." : "Setup was saved. Open the app to finish.");

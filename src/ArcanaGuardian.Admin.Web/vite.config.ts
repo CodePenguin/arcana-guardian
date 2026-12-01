@@ -11,7 +11,7 @@ const version = process.env.ARCANA_GUARDIAN_VERSION ?? pkg.version
 // dist/version.json: the frontend version, read by the publish check and shown in the application.
 function versionFile(): Plugin {
   return {
-    name: 'ws-version-file',
+    name: 'ag-version-file',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version }) + '\n' })
     },

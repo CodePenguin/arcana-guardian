@@ -526,6 +526,7 @@ public sealed class BrowserCertificates
             Save(state);
             DeleteKey(retired);
             DeleteFile(CertificatePath(retired));
+            DeleteFile(CertificatePath(retired) + ".new");
             state = state with { Retired = [.. state.Retired.Where(item => item.Id != retired.Id)] };
             Save(state);
         }
@@ -749,6 +750,11 @@ public sealed class BrowserCertificates
         }
 
         File.Move(temporary, path, overwrite: true);
+        if (OperatingSystem.IsLinux())
+        {
+            // Without this the rename itself can be lost on power failure, leaving a journal that predates trust already installed.
+            LinuxHardening.SyncDirectory(Path.GetDirectoryName(path)!);
+        }
     }
 
     public static bool IsLifecycleError(Exception error) => error is IOException or UnauthorizedAccessException or

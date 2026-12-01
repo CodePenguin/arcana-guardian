@@ -10,7 +10,7 @@ internal static class TestIsolationTests
 {
     public static Task Run(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-isolation-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-isolation-" + Guid.NewGuid().ToString("N")[..8]);
         string defaultStore = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ArcanaGuardian");
         try
         {

@@ -11,7 +11,7 @@ internal static class ProviderCacheTests
 
     internal sealed class Rig : IDisposable
     {
-        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ws-providercache-" + Guid.NewGuid().ToString("N"));
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ag-providercache-" + Guid.NewGuid().ToString("N"));
         private readonly Dictionary<int, SoftwareSigningKey> _signing = [];
 
         public Rig()

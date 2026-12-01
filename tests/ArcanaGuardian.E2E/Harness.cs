@@ -54,8 +54,8 @@ internal sealed class Terminal : TextWriter
 /// <summary>One scenario's state: a temp state folder (never the real .ArcanaGuardian), the store and a free port per command.</summary>
 internal sealed class Rig(bool trusted = true) : IDisposable
 {
-    public string Folder { get; } = Path.Combine(Path.GetTempPath(), "ws-e2e-" + Guid.NewGuid().ToString("N"));
-    public string Work { get; } = Directory.CreateTempSubdirectory("ws-e2e-work-").FullName;
+    public string Folder { get; } = Path.Combine(Path.GetTempPath(), "ag-e2e-" + Guid.NewGuid().ToString("N"));
+    public string Work { get; } = Directory.CreateTempSubdirectory("ag-e2e-work-").FullName;
     public StateDatabase State => StateDatabase.InFolder(Folder);
     public bool KeepState { get; set; }
     public SecretStore Store => new(State);

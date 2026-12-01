@@ -105,7 +105,7 @@ internal static class LoggingTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-logging-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-logging-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

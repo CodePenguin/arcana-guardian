@@ -162,7 +162,7 @@ internal static class ProviderAdminOperationsTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-provider-ops-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "ag-provider-ops-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
         try
         {

@@ -10,7 +10,7 @@ internal static class BrowserHttpsTests
 {
     internal static async Task Run(Action<bool, string> check)
     {
-        string folder = Directory.CreateTempSubdirectory("ws-browser-https-test-").FullName;
+        string folder = Directory.CreateTempSubdirectory("ag-browser-https-test-").FullName;
         var trust = new TestTrust();
         var certificates = new BrowserCertificates(folder, trust);
         void Run(string action, TextWriter? output = null) =>
@@ -105,7 +105,7 @@ internal static class BrowserHttpsTests
 
     internal static void RunTrustRemediation(Action<bool, string> check)
     {
-        string folder = Directory.CreateTempSubdirectory("ws-browser-trust-test-").FullName;
+        string folder = Directory.CreateTempSubdirectory("ag-browser-trust-test-").FullName;
         var trust = new TestTrust();
         var certificates = new BrowserCertificates(folder, trust);
         void Run(string action, TextWriter? output = null) =>
@@ -235,7 +235,7 @@ internal static class BrowserHttpsTests
             return;
         }
 
-        string folder = Directory.CreateTempSubdirectory("ws-browser-remote-test-").FullName;
+        string folder = Directory.CreateTempSubdirectory("ag-browser-remote-test-").FullName;
         try
         {
             using var machine = new SoftwareSigningKey();
@@ -290,7 +290,7 @@ internal static class BrowserHttpsTests
 
     internal static void RunLifecycleHardening(Action<bool, string> check)
     {
-        string folder = Directory.CreateTempSubdirectory("ws-browser-lifecycle-test-").FullName;
+        string folder = Directory.CreateTempSubdirectory("ag-browser-lifecycle-test-").FullName;
         var trust = new TestTrust();
         var certificates = new BrowserCertificates(folder, trust);
         string Run(string action, string? chromium = null)
@@ -393,7 +393,11 @@ internal static class BrowserHttpsTests
                 Console.WriteLine("  SKIP browser HTTPS private key status check: CNG keys are not file backed");
             }
 
+            string orphan = Directory.GetFiles(Path.Combine(folder, "browser-https"), "*.cer").Single() + ".new";
+            File.WriteAllBytes(orphan, [1, 2, 3]);
             Run("remove");
+            check(Directory.GetFiles(Path.Combine(folder, "browser-https"), "*.new").Length == 0,
+                "browser HTTPS lifecycle: an interrupted certificate write leaves no orphan after cleanup");
 
             // An abandoned profile must not block replacement forever, but only a provably gone one may be retired.
             Run("setup");

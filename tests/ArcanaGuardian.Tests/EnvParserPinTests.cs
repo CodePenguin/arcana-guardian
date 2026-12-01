@@ -76,7 +76,7 @@ internal static class EnvParserPinTests
         }
 
         // fixed limits, owned by Compose
-        string folder = Path.Combine(Path.GetTempPath(), "ws-pin-limits-" + Guid.NewGuid().ToString("N")[..8]);
+        string folder = Path.Combine(Path.GetTempPath(), "ag-pin-limits-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(folder);
         try
         {

@@ -15,7 +15,7 @@ internal static class ConfigTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-config-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-config-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -42,8 +42,8 @@ internal static class ConfigTests
         ToolSettings defaults = ToolSettings.Defaults;
         check(defaults == new ToolSettings(43200, null, 0, 15), "settings: the defaults");
         check(defaults.Canonical() == "{\"reuseMaxMinutes\":43200,\"baseUrl\":null,\"port\":0,\"timeoutMinutes\":15}", "settings: canonical JSON has a fixed key order (" + defaults.Canonical() + ")");
-        check(new ToolSettings(480, "https://ws.example.com/a\"b\\c", 8765, 30).Canonical()
-            == "{\"reuseMaxMinutes\":480,\"baseUrl\":\"https://ws.example.com/a\\\"b\\\\c\",\"port\":8765,\"timeoutMinutes\":30}", "settings: canonical JSON escapes quote and backslash");
+        check(new ToolSettings(480, "https://ag.example.com/a\"b\\c", 8765, 30).Canonical()
+            == "{\"reuseMaxMinutes\":480,\"baseUrl\":\"https://ag.example.com/a\\\"b\\\\c\",\"port\":8765,\"timeoutMinutes\":30}", "settings: canonical JSON escapes quote and backslash");
         check(new ToolSettings(480, "https://b\u00fccher.example/\u00e9", 0, 5).Canonical().Contains("b\\u00fccher.example/\\u00e9", StringComparison.Ordinal), "settings: canonical JSON writes non-ASCII as lower-case \\u escapes");
         check(defaults.Approval == new ApprovalSettings(null, 0, TimeSpan.FromMinutes(15)) && defaults.Reuse == new ReuseOffer(43200), "settings: the approval and grant time views");
 
@@ -62,13 +62,13 @@ internal static class ConfigTests
             (defaults with { Port = 65535 }, true, ""),
             (defaults with { Port = 65536 }, false, "port"),
             (defaults with { BaseUrl = "not a url" }, false, "baseUrl"),
-            (defaults with { BaseUrl = "ftp://ws.example.com" }, false, "baseUrl"),
-            (defaults with { BaseUrl = "https://user:pw@ws.example.com" }, false, "baseUrl"),
-            (defaults with { BaseUrl = "https://user@ws.example.com" }, false, "baseUrl"),
-            (defaults with { BaseUrl = "https://ws.example.com/\n" }, false, "baseUrl"),
-            (defaults with { BaseUrl = "https://ws.example.com/" + new string('a', 2100) }, false, "baseUrl"),
+            (defaults with { BaseUrl = "ftp://ag.example.com" }, false, "baseUrl"),
+            (defaults with { BaseUrl = "https://user:pw@ag.example.com" }, false, "baseUrl"),
+            (defaults with { BaseUrl = "https://user@ag.example.com" }, false, "baseUrl"),
+            (defaults with { BaseUrl = "https://ag.example.com/\n" }, false, "baseUrl"),
+            (defaults with { BaseUrl = "https://ag.example.com/" + new string('a', 2100) }, false, "baseUrl"),
             (defaults with { BaseUrl = "" }, false, "baseUrl"),
-            (defaults with { BaseUrl = "https://ws.example.com" }, true, ""),
+            (defaults with { BaseUrl = "https://ag.example.com" }, true, ""),
             (defaults with { BaseUrl = "http://localhost:8080" }, true, ""),
         ];
         foreach ((ToolSettings value, bool good, string key) in cases)
@@ -77,8 +77,8 @@ internal static class ConfigTests
             check(good ? problem is null : problem is not null && problem.Contains("'" + key + "'", StringComparison.Ordinal), $"settings: limits {value.Canonical()} -> {(good ? "good" : "refused, names " + key)} ({problem})");
         }
 
-        ToolSettings? parsed = ToolSettings.FromCanonical(Canonical("https://ws.example.com", 8765, 10), out string? error);
-        check(parsed == new ToolSettings(480, "https://ws.example.com", 8765, 10) && error is null, "settings: canonical JSON parses back (" + error + ")");
+        ToolSettings? parsed = ToolSettings.FromCanonical(Canonical("https://ag.example.com", 8765, 10), out string? error);
+        check(parsed == new ToolSettings(480, "https://ag.example.com", 8765, 10) && error is null, "settings: canonical JSON parses back (" + error + ")");
         string[] refused =
         [
             "not json",
@@ -93,7 +93,7 @@ internal static class ConfigTests
             "{\"reuseMaxMinutes\":\"480\",\"baseUrl\":null,\"port\":0,\"timeoutMinutes\":5}",
             "{ \"reuseMaxMinutes\":480,\"baseUrl\":null,\"port\":0,\"timeoutMinutes\":5}",
             Canonical(null, 0, 31),
-            Canonical("https://u:p@ws.example.com", 0, 5),
+            Canonical("https://u:p@ag.example.com", 0, 5),
             Canonical(null, 0, 5, 43201),
         ];
         foreach (string text in refused)
@@ -101,8 +101,8 @@ internal static class ConfigTests
             check(ToolSettings.FromCanonical(text, out string? why) is null && why is not null, "settings: not canonical or not valid is refused: " + text + " (" + why + ")");
         }
 
-        IReadOnlyList<SettingChange> changes = defaults.Changes(defaults with { Port = 8765, BaseUrl = "https://ws.example.com" });
-        check(changes.Count == 2 && changes[0] == new SettingChange("baseUrl", "none", "https://ws.example.com") && changes[1] == new SettingChange("port", "0", "8765"), "settings: changes in key order, none for no baseUrl");
+        IReadOnlyList<SettingChange> changes = defaults.Changes(defaults with { Port = 8765, BaseUrl = "https://ag.example.com" });
+        check(changes.Count == 2 && changes[0] == new SettingChange("baseUrl", "none", "https://ag.example.com") && changes[1] == new SettingChange("port", "0", "8765"), "settings: changes in key order, none for no baseUrl");
         check(defaults.Changes(defaults).Count == 0, "settings: no change");
     }
 
@@ -128,11 +128,11 @@ internal static class ConfigTests
         TestState.Seeded(db.FilePath);
         check(ToolSettings.Load(db, out error) == ToolSettings.Defaults && error is null, "db settings: the first manifest holds the defaults");
         Row(db, "reuseMaxMinutes", "600");
-        Row(db, "baseUrl", "https://ws.example.com");
+        Row(db, "baseUrl", "https://ag.example.com");
         Row(db, "port", "8765");
         Row(db, "timeoutMinutes", "12");
-        check(ToolSettings.Load(db, out error) == new ToolSettings(600, "https://ws.example.com", 8765, 12) && error is null, "db settings: settings round trip through the signed manifest (" + error + ")");
-        check(ApprovalSettings.Load(db, out error) == new ApprovalSettings("https://ws.example.com", 8765, TimeSpan.FromMinutes(12)) && error is null, "db settings: approval settings from the manifest");
+        check(ToolSettings.Load(db, out error) == new ToolSettings(600, "https://ag.example.com", 8765, 12) && error is null, "db settings: settings round trip through the signed manifest (" + error + ")");
+        check(ApprovalSettings.Load(db, out error) == new ApprovalSettings("https://ag.example.com", 8765, TimeSpan.FromMinutes(12)) && error is null, "db settings: approval settings from the manifest");
         check(ReuseSettings.Load(db) == new ReuseOffer(600), "db settings: grant times from the manifest: the ceiling");
         check(!TestState.Settings(db, ToolSettings.Defaults with { TimeoutMinutes = 31 }) && ToolSettings.Load(db, out _).TimeoutMinutes == 12, "db settings: a manifest with a value out of its limits is never stored");
 
@@ -411,7 +411,7 @@ internal static class ConfigTests
         check(CliArgs.Parse(["--help"], out _) is CliCommand.Help { Text: var help } && help.Contains("--port", StringComparison.Ordinal) && help.Contains("ssh -L", StringComparison.Ordinal), "port: --help describes --port");
 
         // The override replaces the setting; null keeps it.
-        ApprovalSettings set = new("https://ws.example.com", 5555, TimeSpan.FromSeconds(20));
+        ApprovalSettings set = new("https://ag.example.com", 5555, TimeSpan.FromSeconds(20));
         check(set.WithPort(7777) == set with { Port = 7777 } && set.WithPort(null) == set, "port: WithPort replaces the port and keeps baseUrl");
 
         using HttpClient client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });

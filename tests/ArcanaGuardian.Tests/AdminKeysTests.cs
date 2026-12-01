@@ -10,7 +10,7 @@ internal static class AdminKeysTests
 {
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-admins-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-admins-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

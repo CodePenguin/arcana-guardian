@@ -7,7 +7,7 @@ internal static class ProviderStoreTests
 {
     public static Task Run(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-providerstore-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-providerstore-" + Guid.NewGuid().ToString("N"));
         try
         {
             Schema(check, folder);

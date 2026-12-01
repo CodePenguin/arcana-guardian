@@ -46,7 +46,7 @@ internal static class RetryPostTests
     // A run approval: the proof is processed once. The same body sent again (a page resend) changes nothing: while the flow is still open it gets the very same kept reply, once the flow has ended it gets 404.
     private static async Task RunApproval(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-retry-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-retry-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

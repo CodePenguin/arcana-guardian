@@ -31,7 +31,7 @@ internal static class RecoveryTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-recovery-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-recovery-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

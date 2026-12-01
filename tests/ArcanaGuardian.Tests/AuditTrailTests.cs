@@ -113,7 +113,7 @@ internal static class AuditTrailTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-audit-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-audit-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         try
         {

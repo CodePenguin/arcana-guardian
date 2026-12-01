@@ -11,7 +11,7 @@ internal static class TransportInvariantTests
 {
     public static async Task Run(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-inv-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-inv-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         if (!OperatingSystem.IsWindows())
         {

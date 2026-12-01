@@ -18,7 +18,7 @@ internal static class ReuseTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-reuse-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-reuse-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {

@@ -7,10 +7,10 @@ internal static class E2EEndpoint
     {
         if (OperatingSystem.IsWindows())
         {
-            return LocalEndpoint.NamedPipe("ws-e2e-" + Guid.NewGuid().ToString("N"));
+            return LocalEndpoint.NamedPipe("ag-e2e-" + Guid.NewGuid().ToString("N"));
         }
 
-        string directory = Path.Combine(Path.GetTempPath(), "ws-" + Guid.NewGuid().ToString("N")[..8]);
+        string directory = Path.Combine(Path.GetTempPath(), "ag-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(directory);
         File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 

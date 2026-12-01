@@ -40,7 +40,7 @@ internal static class ProviderAdminTests
 
     private sealed class Rig : IDisposable
     {
-        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ws-provideradmin-" + Guid.NewGuid().ToString("N"));
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ag-provideradmin-" + Guid.NewGuid().ToString("N"));
         private readonly SoftwareSigningKey _machine = new();
         private readonly SoftwareSigningKey _signing = new();
 

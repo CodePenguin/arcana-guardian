@@ -12,7 +12,7 @@ public static partial class DotenvxRun
 {
     public const string CaptureArgument = "--dotenvx-capture";
     internal const string ExecutableVariable = "ARCANA_GUARDIAN_DOTENVX_EXECUTABLE";
-    private const string PipePrefix = "ws-dotenvx-";
+    private const string PipePrefix = "ag-dotenvx-";
     private const int MaxCaptureBytes = HostService.MaxBodyBytes;
     private static readonly string[] PolicyFiles = ["Envfile", "Dotenvxfile", "Dotenv.toml"];
     private const string ApprovalMarker = "[ACCESS_APPROVAL_REQUIRED]";
@@ -239,7 +239,7 @@ public static partial class DotenvxRun
 
         public static ProjectSnapshot Create(string workingDirectory, IReadOnlyList<string> files)
         {
-            var snapshot = new ProjectSnapshot(Directory.CreateTempSubdirectory("ws-dotenvx-"));
+            var snapshot = new ProjectSnapshot(Directory.CreateTempSubdirectory("ag-dotenvx-"));
             try
             {
                 string[] sources = [.. files.Select(path => Path.GetFullPath(path, workingDirectory))];

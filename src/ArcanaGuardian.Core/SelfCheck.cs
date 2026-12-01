@@ -16,7 +16,7 @@ public static class SelfCheck
 {
     public static async Task<int> RunAsync(TextWriter output)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-self-check-" + Guid.NewGuid().ToString("N")[..12]);
+        string folder = Path.Combine(Path.GetTempPath(), "ag-self-check-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(folder);
         List<string> problems = [];
         string backend = "";

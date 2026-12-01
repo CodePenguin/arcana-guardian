@@ -250,8 +250,8 @@ internal static class ScenariosSpa
         await Spa.Axe(c, s, "overview");
 
         s.Check(!(await c.Page.EvaluateAsync<string>("() => document.cookie")).Contains(AdminSessions.SessionCookie, StringComparison.Ordinal), "script cannot read the session cookie (HttpOnly)");
-        s.Check(await c.Page.EvaluateAsync<bool>("() => localStorage.length === 0 && Object.keys(sessionStorage).every((key) => key === 'ws.session-secret' || key === 'ws.browser-secret')"), "nothing is kept in localStorage, and sessionStorage holds only the two secrets the service gave once");
-        s.Check(!(await c.Page.ContentAsync()).Contains((await c.Page.EvaluateAsync<string>("() => sessionStorage.getItem('ws.session-secret') ?? ''")), StringComparison.Ordinal), "the secret is in no page text");
+        s.Check(await c.Page.EvaluateAsync<bool>("() => localStorage.length === 0 && Object.keys(sessionStorage).every((key) => key === 'ag.session-secret' || key === 'ag.browser-secret')"), "nothing is kept in localStorage, and sessionStorage holds only the two secrets the service gave once");
+        s.Check(!(await c.Page.ContentAsync()).Contains((await c.Page.EvaluateAsync<string>("() => sessionStorage.getItem('ag.session-secret') ?? ''")), StringComparison.Ordinal), "the secret is in no page text");
         IReadOnlyList<BrowserContextCookiesResult> cookies = await c.Context.CookiesAsync();
         BrowserContextCookiesResult? session = cookies.FirstOrDefault(cookie => cookie.Name == AdminSessions.SessionCookie);
         s.Check(session is { HttpOnly: true, Path: "/api/v1", SameSite: SameSiteAttribute.Strict }, "the session cookie is HttpOnly, SameSite=Strict and scoped to /api/v1");
@@ -504,12 +504,12 @@ internal static class ScenariosSpa
         await dialog.GetByText("This page was reloaded").WaitForAsync(new() { Timeout = 20000 });
         await c.DemoSnapAsync("After reloading before confirmation, the request is still available and the machine is pending.");
         s.Check(store.Find(fp)!.Status == MachineStatus.Pending, "after the reload the machine is still Pending (no tap yet)");
-        s.Check(await c.Page.EvaluateAsync<bool>("() => Object.keys(sessionStorage).every((key) => ['ws.session-secret', 'ws.browser-secret', 'ws.pending-authorization'].includes(key)) && !sessionStorage.getItem('ws.pending-authorization').includes('http') && localStorage.length === 0"), "the tab keeps only the id and the title of the waiting authorization (no link, no parameter), and nothing in localStorage");
+        s.Check(await c.Page.EvaluateAsync<bool>("() => Object.keys(sessionStorage).every((key) => ['ag.session-secret', 'ag.browser-secret', 'ag.pending-authorization'].includes(key)) && !sessionStorage.getItem('ag.pending-authorization').includes('http') && localStorage.length === 0"), "the tab keeps only the id and the title of the waiting authorization (no link, no parameter), and nothing in localStorage");
         await Spa.TapAfterBack(c, s, passkeyPage, null);
         await Spa.PageFeedback(c).WaitForAsync(new() { Timeout = 20000 });
         s.Check(store.Find(fp) is { Status: MachineStatus.Trusted, FriendlyName: "reloaded one" }, "the tap made after the reload approved the machine: the service made the change, the page only read the outcome");
         s.Check(mutations.Count(item => item == "POST /api/v1/authorizations/inline") == 2 && mutations.Count(item => item.StartsWith("DELETE /api/v1/authorizations/", StringComparison.Ordinal)) == 1 && mutations.Count(item => item.EndsWith("/proof", StringComparison.Ordinal)) == 1 && !mutations.Any(item => item.Contains("/approve", StringComparison.Ordinal)), "the SPA only prepared and submitted the assertion; it sent no operation mutation before or after reload (" + string.Join(", ", mutations) + ")");
-        s.Check(await c.Page.EvaluateAsync<bool>("() => sessionStorage.getItem('ws.pending-authorization') === null"), "the waiting record is gone when the result was seen");
+        s.Check(await c.Page.EvaluateAsync<bool>("() => sessionStorage.getItem('ag.pending-authorization') === null"), "the waiting record is gone when the result was seen");
 
         // 2. Reload right after the tap (the tab never saw the result): the change is made, once, and the page never offers it again.
         await machineRow.GetByRole(AriaRole.Button).ClickAsync();
@@ -929,7 +929,7 @@ internal static class ScenariosSpa
         c.Ignore("400");
         string result = await c.Page.EvaluateAsync<string>("""
             async (fingerprint) => {
-              const secret = sessionStorage.getItem('ws.session-secret');
+              const secret = sessionStorage.getItem('ag.session-secret');
               const send = async (path, body) => {
                 const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': secret }, body: JSON.stringify(body) });
                 const j = await r.json();
