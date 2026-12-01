@@ -1369,7 +1369,7 @@ internal static partial class WebApprovalTests
         check(Origin("https://ag.example.com:8443/x?y#z") == "https://ag.example.com:8443", "approval settings: origin keeps a non-default port");
         check(Origin("https://ag.example.com:443/") == "https://ag.example.com", "approval settings: origin drops the default https port");
         check(Origin("http://ag.example.com:80/") == "http://ag.example.com", "approval settings: origin drops the default http port");
-        check(Origin("http://WS.Example.COM:8080") == "http://ag.example.com:8080", "approval settings: origin host is lower case");
+        check(Origin("http://AG.Example.COM:8080") == "http://ag.example.com:8080", "approval settings: origin host is lower case");
         check(Origin("http://[::1]:8080/") == "http://[::1]:8080", "approval settings: IPv6 origin keeps the brackets");
     }
 
