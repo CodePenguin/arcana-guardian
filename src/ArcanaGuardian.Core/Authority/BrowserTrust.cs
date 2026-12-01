@@ -24,7 +24,10 @@ internal interface IBrowserTrust
     void Remove(TrustTarget target, X509Certificate2 certificate, string path, bool permitPrompt, TextWriter output);
     bool IsMachineWideTrusted(X509Certificate2 certificate) => false;
 
-    /// <summary>True only when the target's browser profile is confirmed deleted: its parent exists and it does not.</summary>
+    /// <summary>True when the exact certificate is in the target's store, whatever its trust settings. Throws when the store cannot be read.</summary>
+    bool Present(TrustTarget target, X509Certificate2 certificate, string path) => Contains(target, certificate, path);
+
+    /// <summary>True only when the target's browser profile is positively established as absent. Anything ambiguous is false.</summary>
     bool ProfileGone(TrustTarget target) => false;
 }
 
@@ -107,8 +110,72 @@ internal sealed class BrowserTrust : IBrowserTrust
         }
     }
 
-    public bool ProfileGone(TrustTarget target) => target.Kind is "chromium" or "firefox" &&
-        !Directory.Exists(target.Path) && Directory.GetParent(target.Path) is { Exists: true };
+    public bool Present(TrustTarget target, X509Certificate2 certificate, string path)
+    {
+        if (target.Kind == "windows" && OperatingSystem.IsWindows())
+        {
+            using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
+            store.Open(OpenFlags.ReadOnly);
+            return WindowsEntries(store, certificate).Any();
+        }
+
+        if (target.Kind == "macos" && OperatingSystem.IsMacOS())
+        {
+            return MacLoginContains(certificate);
+        }
+
+        return NssEntry(target, certificate).Present;
+    }
+
+    public bool ProfileGone(TrustTarget target) => target.Kind is "chromium" or "firefox" && ProfilePositivelyAbsent(target.Path);
+
+    /// <summary>
+    /// A directory counts as gone only when its parent is a real, listable, non-empty directory whose listing lacks the exact name and nothing at the path
+    /// can be a link, a file or a denied path. A missing name under an empty parent could be an unmounted volume, so it is not proof. A rename is
+    /// indistinguishable from a deletion here; a renamed profile can still hold the certificate and has to be cleaned by hand.
+    /// </summary>
+    internal static bool ProfilePositivelyAbsent(string path)
+    {
+        try
+        {
+            string trimmed = System.IO.Path.TrimEndingDirectorySeparator(path);
+            string? parent = System.IO.Path.GetDirectoryName(trimmed);
+            string name = System.IO.Path.GetFileName(trimmed);
+            if (parent is null || name.Length == 0 || new FileInfo(trimmed).LinkTarget is not null)
+            {
+                return false;
+            }
+
+            if (!Directory.Exists(parent) || new DirectoryInfo(parent).LinkTarget is not null)
+            {
+                return false;
+            }
+
+            var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            bool any = false;
+            foreach (string entry in Directory.EnumerateFileSystemEntries(parent))
+            {
+                any = true;
+                if (string.Equals(System.IO.Path.GetFileName(entry), name, comparison))
+                {
+                    return false;
+                }
+            }
+
+            // Listing proved the name is not there. Ask for the path itself as well: a denied or broken answer is not absence.
+            return any && !Directory.Exists(trimmed) && !File.Exists(trimmed) && !SomethingAt(trimmed);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static bool SomethingAt(string path)
+    {
+        var info = new FileInfo(path);
+        return info.LinkTarget is not null || info.Attributes != (FileAttributes)(-1);
+    }
 
     [SupportedOSPlatform("windows")]
     public bool IsMachineWideTrusted(X509Certificate2 certificate)

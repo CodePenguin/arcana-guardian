@@ -288,6 +288,75 @@ internal static class BrowserHttpsTests
         }
     }
 
+    /// <summary>Real filesystem checks: only a listable, non-empty parent that lacks the exact name proves a profile is gone.</summary>
+    internal static void RunProfileDetection(Action<bool, string> check)
+    {
+        string folder = Directory.CreateTempSubdirectory("ag-profile-test-").FullName;
+        try
+        {
+            string parent = Path.Combine(folder, "profiles");
+            Directory.CreateDirectory(Path.Combine(parent, "other"));
+            string profile = Path.Combine(parent, "main");
+            check(BrowserTrust.ProfilePositivelyAbsent(profile),
+                "profile detection: a missing name in a populated, listable parent is absent");
+            check(new BrowserTrust().ProfileGone(new TrustTarget("chromium", profile)) &&
+                !new BrowserTrust().ProfileGone(new TrustTarget("windows", "")),
+                "profile detection: only NSS profile targets can be gone");
+
+            Directory.CreateDirectory(profile);
+            check(!BrowserTrust.ProfilePositivelyAbsent(profile), "profile detection: an existing profile is not absent");
+            check(!BrowserTrust.ProfilePositivelyAbsent(profile + Path.DirectorySeparatorChar),
+                "profile detection: a trailing separator does not change an existing profile");
+            Directory.Delete(profile);
+
+            string emptyParent = Path.Combine(folder, "empty-mount");
+            Directory.CreateDirectory(emptyParent);
+            check(!BrowserTrust.ProfilePositivelyAbsent(Path.Combine(emptyParent, "main")),
+                "profile detection: an empty parent could be an unmounted volume, so it proves nothing");
+            check(!BrowserTrust.ProfilePositivelyAbsent(Path.Combine(folder, "no-such-parent", "main")),
+                "profile detection: a missing parent proves nothing");
+
+            File.WriteAllText(Path.Combine(parent, "main"), "not a directory");
+            check(!BrowserTrust.ProfilePositivelyAbsent(profile), "profile detection: a file at the profile path is not absence");
+            File.Delete(Path.Combine(parent, "main"));
+
+            try
+            {
+                Directory.CreateSymbolicLink(profile, Path.Combine(folder, "vanished-target"));
+                check(!BrowserTrust.ProfilePositivelyAbsent(profile), "profile detection: a broken link is not absence");
+                Directory.Delete(profile);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                Console.WriteLine("  SKIP profile detection broken link check: symbolic links are not permitted here");
+            }
+
+            if (!OperatingSystem.IsWindows() && Environment.UserName != "root")
+            {
+                string denied = Path.Combine(folder, "denied");
+                Directory.CreateDirectory(Path.Combine(denied, "other"));
+                File.SetUnixFileMode(denied, UnixFileMode.None);
+                try
+                {
+                    check(!BrowserTrust.ProfilePositivelyAbsent(Path.Combine(denied, "main")),
+                        "profile detection: a parent that cannot be listed is not proof of absence");
+                }
+                finally
+                {
+                    File.SetUnixFileMode(denied, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            }
+            else
+            {
+                Console.WriteLine("  SKIP profile detection access denied check: needs a non-root Unix user");
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
     internal static void RunLifecycleHardening(Action<bool, string> check)
     {
         string folder = Directory.CreateTempSubdirectory("ag-browser-lifecycle-test-").FullName;
@@ -422,6 +491,82 @@ internal static class BrowserHttpsTests
             check(!Refused(() => Open(certificates)), "browser HTTPS lifecycle: replacement succeeds once the abandoned profile is retired");
             check(Refused(() => certificates.Run("retire-target", false, null, null, TextWriter.Null)),
                 "browser HTTPS lifecycle: retire-target requires an explicit profile");
+
+            // Exact certificate presence is not effective trust: changed NSS trust flags must not make a profile look clean.
+            using var activeNow = certificates.Open();
+            var flagged = new TrustTarget("chromium", Path.Combine(folder, "flagged-profile"));
+            InjectTarget(folder, flagged);
+            trust.Plant(flagged, activeNow);
+            trust.BrokenFlagTargets.Add(flagged.ToString());
+            check(!trust.Contains(flagged, activeNow, "") && trust.Present(flagged, activeNow, ""),
+                "browser HTTPS lifecycle: the test store separates presence from effective trust");
+            check(Refused(() => Run("retire-target", flagged.Path)) && JournalTargets(folder).Contains(flagged),
+                "browser HTTPS lifecycle: a certificate with changed trust flags is still present and cannot be retired");
+            string flaggedStatus = Status();
+            check(flaggedStatus.Contains("present, but its trust settings are not as expected", StringComparison.Ordinal),
+                "browser HTTPS lifecycle: status reports present-but-untrusted separately from absent");
+            trust.BrokenFlagTargets.Clear();
+            trust.Withdraw(flagged, activeNow);
+            trust.GoneTargets.Add(flagged.ToString());
+            trust.UnavailableTargets.Add(flagged.ToString());
+            Run("retire-target", flagged.Path);
+            trust.UnavailableTargets.Clear();
+            
+            // Preparation must record its destinations: replacement inherits the active targets.
+            var inherited = new TrustTarget("chromium", Path.Combine(folder, "inherited-profile"));
+            InjectTarget(folder, inherited);
+            Run("prepare-replacement");
+            check(JournalTargets(folder, "Pending").Contains(inherited),
+                "browser HTTPS lifecycle: replacement preparation inherits the active trust targets");
+            using (var prepared = certificates.OpenPreparedForTest())
+            {
+                foreach (TrustTarget target in JournalTargets(folder, "Pending")) trust.Plant(target, prepared);
+            }
+
+            Run("remove");
+            check(trust.Installed.SetEquals(["unrelated"]),
+                "browser HTTPS lifecycle: manually imported inherited targets are cleaned up by remove");
+            if (OperatingSystem.IsLinux())
+            {
+                check(Refused(() => certificates.Run("prepare", false, null, null, TextWriter.Null)),
+                    "browser HTTPS lifecycle: Linux preparation without a trust destination is refused");
+            }
+            else
+            {
+                Console.WriteLine("  SKIP browser HTTPS Linux target-free preparation check: Windows and macOS always record their OS store");
+            }
+
+            // Status keeps expiry, key and trust apart and never claims trust is gone when that is unknown.
+            Run("setup");
+            using var statusLeaf = certificates.Open();
+            certificates.Clock = () => DateTimeOffset.UtcNow.AddYears(11);
+            string expiredStatus = Status();
+            certificates.Clock = () => DateTimeOffset.UtcNow;
+            check(expiredStatus.Contains("(expired)", StringComparison.Ordinal) &&
+                expiredStatus.Contains("Private key: available and matches the certificate", StringComparison.Ordinal) &&
+                expiredStatus.Contains("because the certificate expired", StringComparison.Ordinal),
+                "browser HTTPS lifecycle: an expired certificate does not make a good private key look missing");
+            trust.FailRemove = true;
+            check(Refused(() => Run("replace")), "browser HTTPS lifecycle: cleanup interrupted for the status checks");
+            trust.FailRemove = false;
+            check(Status().Contains("(trust remains)", StringComparison.Ordinal),
+                "browser HTTPS lifecycle: a retired generation with trust left says so");
+            foreach (TrustTarget target in JournalTargets(folder)) trust.UnavailableTargets.Add(target.ToString());
+            string unknownStatus = Status();
+            check(unknownStatus.Contains("absence of trust is not established", StringComparison.Ordinal) &&
+                !unknownStatus.Contains("no trust remains", StringComparison.Ordinal),
+                "browser HTTPS lifecycle: unavailable trust checks are not reported as absence");
+            trust.UnavailableTargets.Clear();
+            foreach (TrustTarget target in JournalRetiredTargets(folder)) trust.Withdraw(target, statusLeaf);
+            if (OperatingSystem.IsWindows())
+            {
+                trust.MachineWideDigest = BrowserCertificate.Digest(statusLeaf);
+                check(Status().Contains("trusted machine-wide", StringComparison.Ordinal),
+                    "browser HTTPS lifecycle: machine-wide trust is reported");
+                trust.MachineWideDigest = null;
+            }
+
+            Run("replace");
         }
         finally
         {
@@ -445,6 +590,13 @@ internal static class BrowserHttpsTests
     {
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "browser-https", "state.json")))!.AsObject();
         return [.. json[role]!["Targets"]!.AsArray().Select(item =>
+            new TrustTarget((string)item!["Kind"]!, (string)item!["Path"]!))];
+    }
+
+    private static TrustTarget[] JournalRetiredTargets(string folder)
+    {
+        var json = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "browser-https", "state.json")))!.AsObject();
+        return [.. json["Retired"]!.AsArray().SelectMany(generation => generation!["Targets"]!.AsArray()).Select(item =>
             new TrustTarget((string)item!["Kind"]!, (string)item!["Path"]!))];
     }
 
@@ -569,10 +721,21 @@ internal static class BrowserHttpsTests
         public string? MachineWideDigest { get; set; }
         public string? CrashAfterInstallTarget { get; set; }
         public HashSet<string> GoneTargets { get; } = [];
+        public HashSet<string> BrokenFlagTargets { get; } = [];
 
         public HashSet<string> Installed => [.. _byTarget.Values.SelectMany(entries => entries).Concat(Unrelated)];
 
         public bool Contains(TrustTarget target, X509Certificate2 certificate, string path)
+        {
+            if (UnavailableTargets.Contains(target.ToString()))
+            {
+                throw new IOException("simulated unavailable trust target " + target);
+            }
+
+            return !BrokenFlagTargets.Contains(target.ToString()) && Present(target, certificate, path);
+        }
+
+        public bool Present(TrustTarget target, X509Certificate2 certificate, string path)
         {
             if (UnavailableTargets.Contains(target.ToString()))
             {

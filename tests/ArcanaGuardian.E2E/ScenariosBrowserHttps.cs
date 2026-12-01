@@ -13,6 +13,14 @@ internal static class ScenariosBrowserHttps
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        string? announce = null;
+        int announceAt = Array.FindIndex(args, arg => arg.Equals("--announce", StringComparison.OrdinalIgnoreCase));
+        if (announceAt >= 0)
+        {
+            announce = announceAt + 1 < args.Length ? args[announceAt + 1] : throw new ArgumentException("--announce needs a file path.");
+            args = [.. args.Where((_, index) => index != announceAt && index != announceAt + 1)];
+        }
+
         if (OperatingSystem.IsLinux() && args is ["firefox", var firefoxProfile])
         {
             return await RunFirefoxAsync(firefoxProfile);
@@ -31,6 +39,12 @@ internal static class ScenariosBrowserHttps
             : "chromium";
         using var rig = new Rig(trusted: false);
         var certificates = new BrowserCertificates(rig.Folder);
+        if (announce is not null)
+        {
+            // Lets an opted-in dialog watcher tell this disposable run's trust prompts from any other. Nothing here approves anything.
+            await File.WriteAllTextAsync(announce, System.Text.Json.JsonSerializer.Serialize(new { pid = Environment.ProcessId, folder = rig.Folder }));
+        }
+
         var checks = new S("browser-https");
         string trusted = "";
         string? active = null;

@@ -11,6 +11,9 @@ public sealed class BrowserCertificates
     private readonly string _directory;
     private readonly IBrowserTrust _trust;
 
+    /// <summary>The clock status uses to judge expiry. Tests move it.</summary>
+    internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
     public BrowserCertificates(string root) : this(root, new BrowserTrust())
     {
     }
@@ -223,16 +226,17 @@ public sealed class BrowserCertificates
 
         bool prepareOnly = action is "prepare" or "prepare-replacement";
         TrustTarget[] targets = [.. candidate.Targets, .. Targets(chromium, firefox),
-            .. (replacing && !prepareOnly ? state.Active!.Targets : [])];
+            .. (replacing ? state.Active!.Targets : [])];
         candidate = candidate with { Targets = [.. targets.Distinct()] };
         if (candidate.Targets.Where(target => target.Path.Length != 0).GroupBy(target => target.Path).Any(group => group.Count() > 1))
         {
             throw new BrowserCertificateException("Select separate NSS databases for Chromium and Firefox.");
         }
 
-        if (candidate.Targets.Length == 0 && !prepareOnly)
+        if (candidate.Targets.Length == 0)
         {
-            throw new BrowserCertificateException("Select a Chromium NSS database or a Firefox profile using --chromium-nss or --firefox-nss.");
+            throw new BrowserCertificateException("Select a Chromium NSS database or a Firefox profile using --chromium-nss or --firefox-nss. " +
+                "Preparation is for importing the certificate by hand, so its destination has to be recorded first.");
         }
 
         bool pending = state.Pending?.Id == candidate.Id;
@@ -342,11 +346,11 @@ public sealed class BrowserCertificates
 
             foreach (Generation holder in holders.Where(holder => holder.Digest is not null))
             {
-                bool trusted;
+                bool present;
                 try
                 {
                     using var leaf = ReadRecordedPublic(holder);
-                    trusted = _trust.Contains(target, leaf, CertificatePath(holder));
+                    present = _trust.Present(target, leaf, CertificatePath(holder));
                 }
                 catch (Exception error) when (IsLifecycleError(error))
                 {
@@ -355,10 +359,10 @@ public sealed class BrowserCertificates
                         "profile directory if it is permanently abandoned, then retry.", error);
                 }
 
-                if (trusted)
+                if (present)
                 {
-                    throw new BrowserCertificateException(target + " still trusts generation " + holder.Digest +
-                        ". Finish cleanup with 'using-secrets certificate remove' or 'replace' instead of retiring the target.");
+                    throw new BrowserCertificateException(target + " still contains generation " + holder.Digest +
+                        ", whatever its trust settings now are. Finish cleanup with 'using-secrets certificate remove' or 'replace' instead of retiring the target.");
                 }
             }
         }
@@ -396,7 +400,7 @@ public sealed class BrowserCertificates
         }
 
         output.WriteLine(label + " SHA-256: " + generation.Digest);
-        bool certificateOk = false;
+        bool certificateOk = false, expired = false;
         X509Certificate2? leaf = null;
         try
         {
@@ -404,7 +408,8 @@ public sealed class BrowserCertificates
             certificateOk = true;
             output.WriteLine("Integrity: ok");
             DateTimeOffset expires = leaf.NotAfter.ToUniversalTime();
-            output.WriteLine("Expires UTC: " + expires.ToString("O") + (expires <= DateTimeOffset.UtcNow ? " (expired)" : ""));
+            expired = expires <= Clock();
+            output.WriteLine("Expires UTC: " + expires.ToString("O") + (expired ? " (expired)" : ""));
         }
         catch (Exception error) when (IsLifecycleError(error))
         {
@@ -412,19 +417,22 @@ public sealed class BrowserCertificates
         }
 
         bool keyOk = false;
-        try
+        if (leaf is not null)
         {
-            using var opened = OpenGeneration(generation, DateTimeOffset.UtcNow);
-            keyOk = true;
-            output.WriteLine("Private key: available and matches the certificate");
-        }
-        catch (Exception error) when (IsLifecycleError(error))
-        {
-            output.WriteLine("Private key: unavailable: " + Detail(error));
+            try
+            {
+                keyOk = KeyMatches(generation, leaf);
+                output.WriteLine(keyOk ? "Private key: available and matches the certificate"
+                    : "Private key: available but does not match the certificate");
+            }
+            catch (Exception error) when (IsLifecycleError(error))
+            {
+                output.WriteLine("Private key: unavailable: " + Detail(error));
+            }
         }
 
         bool trustComplete = generation.Targets.Length != 0;
-        bool anyTrusted = false;
+        bool remains = false, unknown = false;
         if (leaf is not null)
         {
             var confirmed = new HashSet<TrustTarget>(ConfirmedTargets(generation));
@@ -432,17 +440,18 @@ public sealed class BrowserCertificates
             {
                 try
                 {
-                    bool trusted = _trust.Contains(target, leaf, CertificatePath(generation));
+                    bool present = _trust.Present(target, leaf, CertificatePath(generation));
+                    bool trusted = present && _trust.Contains(target, leaf, CertificatePath(generation));
                     trustComplete &= trusted;
-                    anyTrusted |= trusted;
-                    output.WriteLine("Trust " + target + ": " + (trusted ? "trusted" : "not trusted") +
+                    remains |= present;
+                    output.WriteLine("Trust " + target + ": " + (trusted ? "trusted" : present ? "present, but its trust settings are not as expected" : "not present") +
                         (confirmed.Contains(target) ? " (install confirmed)" : " (install not confirmed)"));
                 }
                 catch (Exception error) when (IsLifecycleError(error))
                 {
                     trustComplete = false;
-                    anyTrusted = true;
-                    output.WriteLine("Trust " + target + ": check unavailable: " + Detail(error));
+                    unknown = true;
+                    output.WriteLine("Trust " + target + ": check unavailable, so absence is not established: " + Detail(error));
                 }
             }
 
@@ -452,6 +461,7 @@ public sealed class BrowserCertificates
                 {
                     if (_trust.IsMachineWideTrusted(leaf))
                     {
+                        remains = true;
                         output.WriteLine("Trust LocalMachine Root: this exact certificate is trusted machine-wide. " +
                             "Remove it manually from Trusted Root Certification Authorities on the Local Computer store. " +
                             "using-secrets never changes machine-wide trust.");
@@ -459,7 +469,8 @@ public sealed class BrowserCertificates
                 }
                 catch (Exception error) when (IsLifecycleError(error))
                 {
-                    output.WriteLine("Trust LocalMachine Root: check unavailable: " + Detail(error));
+                    unknown = true;
+                    output.WriteLine("Trust LocalMachine Root: check unavailable, so absence is not established: " + Detail(error));
                 }
             }
 
@@ -468,8 +479,9 @@ public sealed class BrowserCertificates
 
         switch (role)
         {
-            case Role.Active when !certificateOk || !keyOk:
-                output.WriteLine("Action: the listener cannot start. Run 'using-secrets certificate replace' to issue a new certificate, or 'using-secrets certificate remove'.");
+            case Role.Active when !certificateOk || !keyOk || expired:
+                output.WriteLine("Action: the listener cannot start" + (expired && certificateOk && keyOk ? " because the certificate expired" : "") +
+                    ". Run 'using-secrets certificate replace' to issue a new certificate, or 'using-secrets certificate remove'.");
                 break;
             case Role.Active when !trustComplete:
                 output.WriteLine("Action: trust incomplete. Retry 'using-secrets certificate setup' for the affected target. " +
@@ -480,11 +492,17 @@ public sealed class BrowserCertificates
                     "' to finish, or 'using-secrets certificate remove' to abandon it.");
                 break;
             case Role.Retired:
-                output.WriteLine("Action: cleanup pending" + (anyTrusted || !certificateOk ? "" : " (no trust remains; only state is left)") +
+                bool nothingRemains = certificateOk && !remains && !unknown;
+                output.WriteLine("Action: cleanup pending" + (nothingRemains ? " (no trust remains; only state is left)" :
+                    remains ? " (trust remains)" : " (absence of trust is not established)") +
                     ". Run 'using-secrets certificate remove' (or 'replace') to finish.");
                 break;
         }
     }
+
+    /// <summary>True when the stored private key belongs to the certificate. Throws when the key is missing or unreadable. Expiry is not considered.</summary>
+    private bool KeyMatches(Generation generation, X509Certificate2 leaf) => WithKey(generation, create: false, key =>
+        key.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(leaf.PublicKey.ExportSubjectPublicKeyInfo()));
 
     private void CleanRetired(Journal state, bool permitPrompt, TextWriter output)
     {
