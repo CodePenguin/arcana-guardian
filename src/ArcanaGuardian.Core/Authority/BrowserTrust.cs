@@ -23,6 +23,9 @@ internal interface IBrowserTrust
     void Install(TrustTarget target, X509Certificate2 certificate, string path, bool permitPrompt, TextWriter output);
     void Remove(TrustTarget target, X509Certificate2 certificate, string path, bool permitPrompt, TextWriter output);
     bool IsMachineWideTrusted(X509Certificate2 certificate) => false;
+
+    /// <summary>True only when the target's browser profile is confirmed deleted: its parent exists and it does not.</summary>
+    bool ProfileGone(TrustTarget target) => false;
 }
 
 internal sealed class BrowserTrust : IBrowserTrust
@@ -104,6 +107,9 @@ internal sealed class BrowserTrust : IBrowserTrust
         }
     }
 
+    public bool ProfileGone(TrustTarget target) => target.Kind is "chromium" or "firefox" &&
+        !Directory.Exists(target.Path) && Directory.GetParent(target.Path) is { Exists: true };
+
     [SupportedOSPlatform("windows")]
     public bool IsMachineWideTrusted(X509Certificate2 certificate)
     {
@@ -184,7 +190,7 @@ internal sealed class BrowserTrust : IBrowserTrust
         string database = Path.Combine(target.Path, "cert9.db");
         if (!File.Exists(database))
         {
-            throw new BrowserCertificateException("No existing SQL NSS database in " + target.Path + ". Start and close the browser to initialize the intended profile.");
+            throw new BrowserCertificateException("No existing SQL NSS database in " + target.Path + ". Start and close the browser to initialize the intended profile. If the profile was permanently deleted, run 'using-secrets certificate retire-target' with its --chromium-nss or --firefox-nss path.");
         }
 
         var result = Run("certutil", ["-d", "sql:" + target.Path, .. args]);

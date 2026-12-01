@@ -126,7 +126,7 @@ internal static class BrowserHttpsTests
             using (var incomplete = new StringWriter())
             {
                 Run("status", incomplete);
-                check(incomplete.ToString().Contains("Setup incomplete", StringComparison.Ordinal),
+                check(incomplete.ToString().Contains("Action: trust incomplete", StringComparison.Ordinal),
                     "browser HTTPS: status marks the interrupted target set incomplete");
             }
             using (var stillActive = certificates.Open())
@@ -151,7 +151,7 @@ internal static class BrowserHttpsTests
             using (var status = new StringWriter())
             {
                 Run("status", status);
-                check(!status.ToString().Contains("Setup incomplete", StringComparison.Ordinal),
+                check(!status.ToString().Contains("Action: trust incomplete", StringComparison.Ordinal),
                     "browser HTTPS: status is complete only after all trust installs succeed");
             }
 
@@ -288,6 +288,148 @@ internal static class BrowserHttpsTests
         }
     }
 
+    internal static void RunLifecycleHardening(Action<bool, string> check)
+    {
+        string folder = Directory.CreateTempSubdirectory("ws-browser-lifecycle-test-").FullName;
+        var trust = new TestTrust();
+        var certificates = new BrowserCertificates(folder, trust);
+        string Run(string action, string? chromium = null)
+        {
+            using var output = new StringWriter();
+            certificates.Run(action, false, chromium ?? (OperatingSystem.IsLinux() ? folder : null), null, output);
+            return output.ToString();
+        }
+
+        string Status()
+        {
+            using var output = new StringWriter();
+            certificates.Run("status", false, null, null, output);
+            return output.ToString();
+        }
+
+        try
+        {
+            // A crash after the OS trusts the leaf but before the journal records confirmation must not hide that target from cleanup.
+            Run("setup");
+            using var first = certificates.Open();
+            var second = new TrustTarget("chromium", Path.Combine(folder, "second-profile"));
+            InjectTarget(folder, second);
+            trust.CrashAfterInstallTarget = second.ToString();
+            check(Refused(() => Run("setup")), "browser HTTPS lifecycle: setup interrupted after a trust install is reported");
+            check(trust.Contains(second, first, "") && !JournalConfirmed(folder, "Active").Contains(second),
+                "browser HTTPS lifecycle: the interrupted install is trusted but unconfirmed in the journal");
+            trust.CrashAfterInstallTarget = null;
+            trust.Unrelated.Add("unrelated");
+            Run("remove");
+            check(trust.Installed.SetEquals(["unrelated"]),
+                "browser HTTPS lifecycle: cleanup also removes trust that was installed but never confirmed");
+
+            // The same interruption during replacement.
+            Run("setup");
+            using var active = certificates.Open();
+            InjectTarget(folder, second);
+            trust.CrashAfterInstallTarget = second.ToString();
+            check(Refused(() => Run("replace")), "browser HTTPS lifecycle: replacement interrupted after a trust install is reported");
+            trust.CrashAfterInstallTarget = null;
+            Run("remove");
+            check(trust.Installed.SetEquals(["unrelated"]) && Directory.GetFiles(Path.Combine(folder, "browser-https"), "*.cer").Length == 0,
+                "browser HTTPS lifecycle: removal cleans the active and interrupted pending generations");
+
+            // Manual trust installed after prepare and before setup is still tracked.
+            Run("prepare");
+            using (var prepared = certificates.OpenPreparedForTest())
+            {
+                TrustTarget[] intended = JournalTargets(folder, "Pending");
+                check(intended.Length != 0, "browser HTTPS lifecycle: prepare records the intended trust destinations");
+                foreach (TrustTarget target in intended) trust.Plant(target, prepared);
+                check(trust.Installed.Count > 1, "browser HTTPS lifecycle: the prepared certificate was imported by hand");
+            }
+
+            Run("remove");
+            check(trust.Installed.SetEquals(["unrelated"]),
+                "browser HTTPS lifecycle: removal without setup cleans manually imported trust");
+
+            Run("setup");
+            Run("prepare-replacement");
+            using (var prepared = certificates.OpenPreparedForTest())
+            {
+                foreach (TrustTarget target in JournalTargets(folder, "Pending")) trust.Plant(target, prepared);
+            }
+
+            string pendingStatus = Status();
+            check(pendingStatus.Contains("Pending replacement", StringComparison.Ordinal) &&
+                pendingStatus.Contains("installation pending", StringComparison.Ordinal),
+                "browser HTTPS lifecycle: status identifies a pending replacement and its next step");
+            Run("remove");
+            check(trust.Installed.SetEquals(["unrelated"]),
+                "browser HTTPS lifecycle: an abandoned prepared replacement is cleaned up");
+
+            Run("setup");
+            string healthy = Status();
+            check(healthy.Contains("Integrity: ok", StringComparison.Ordinal) &&
+                healthy.Contains("Private key: available", StringComparison.Ordinal) &&
+                !healthy.Contains("Action:", StringComparison.Ordinal),
+                "browser HTTPS lifecycle: healthy status reports integrity, key and trust without actions");
+            trust.FailRemove = true;
+            check(Refused(() => Run("replace")), "browser HTTPS lifecycle: failed cleanup is reported");
+            trust.FailRemove = false;
+            string retired = Status();
+            check(retired.Contains("Retired, cleanup pending", StringComparison.Ordinal) &&
+                retired.Contains("Action: cleanup pending", StringComparison.Ordinal),
+                "browser HTTPS lifecycle: retired generations get cleanup guidance");
+            Run("replace");
+            check(!Status().Contains("Retired", StringComparison.Ordinal), "browser HTTPS lifecycle: cleanup finishes retired generations");
+
+            if (!OperatingSystem.IsWindows())
+            {
+                File.Delete(Directory.GetFiles(Path.Combine(folder, "browser-https"), "*.key").Single());
+                string noKey = Status();
+                check(noKey.Contains("Private key: unavailable", StringComparison.Ordinal) &&
+                    noKey.Contains("listener cannot start", StringComparison.Ordinal) && Refused(() => Open(certificates)),
+                    "browser HTTPS lifecycle: status reports a missing private key as the listener would see it");
+            }
+            else
+            {
+                Console.WriteLine("  SKIP browser HTTPS private key status check: CNG keys are not file backed");
+            }
+
+            Run("remove");
+
+            // An abandoned profile must not block replacement forever, but only a provably gone one may be retired.
+            Run("setup");
+            using var current = certificates.Open();
+            var abandoned = new TrustTarget("chromium", Path.Combine(folder, "abandoned-profile"));
+            InjectTarget(folder, abandoned);
+            trust.UnavailableTargets.Add(abandoned.ToString());
+            check(Refused(() => Run("replace")), "browser HTTPS lifecycle: an unavailable profile blocks replacement (reproduced)");
+            check(Refused(() => Run("retire-target", abandoned.Path)) && JournalTargets(folder).Contains(abandoned),
+                "browser HTTPS lifecycle: a temporarily inaccessible profile cannot be retired and keeps its obligation");
+            trust.MakeAvailable(abandoned);
+            trust.Plant(abandoned, current);
+            check(Refused(() => Run("retire-target", abandoned.Path)) && JournalTargets(folder).Contains(abandoned),
+                "browser HTTPS lifecycle: a profile that still trusts the certificate cannot be retired");
+            trust.Withdraw(abandoned, current);
+            trust.UnavailableTargets.Add(abandoned.ToString());
+            trust.GoneTargets.Add(abandoned.ToString());
+            Run("retire-target", abandoned.Path);
+            check(!JournalTargets(folder).Contains(abandoned),
+                "browser HTTPS lifecycle: a confirmed deleted profile can be retired explicitly");
+            Run("replace");
+            check(!Refused(() => Open(certificates)), "browser HTTPS lifecycle: replacement succeeds once the abandoned profile is retired");
+            check(Refused(() => certificates.Run("retire-target", false, null, null, TextWriter.Null)),
+                "browser HTTPS lifecycle: retire-target requires an explicit profile");
+        }
+        finally
+        {
+            trust.FailInstall = trust.FailRemove = false;
+            trust.CrashAfterInstallTarget = null;
+            trust.UnavailableTargets.Clear();
+            try { Run("remove"); } catch { }
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(folder, true);
+        }
+    }
+
     private static string CertificatePath(string folder, X509Certificate2 certificate)
     {
         string directory = Path.Combine(folder, "browser-https");
@@ -295,10 +437,17 @@ internal static class BrowserHttpsTests
             X509CertificateLoader.LoadCertificate(File.ReadAllBytes(path)).RawData.SequenceEqual(certificate.RawData));
     }
 
-    private static TrustTarget[] JournalTargets(string folder)
+    private static TrustTarget[] JournalTargets(string folder, string role = "Active")
     {
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "browser-https", "state.json")))!.AsObject();
-        return [.. json["Active"]!["Targets"]!.AsArray().Select(item =>
+        return [.. json[role]!["Targets"]!.AsArray().Select(item =>
+            new TrustTarget((string)item!["Kind"]!, (string)item!["Path"]!))];
+    }
+
+    private static TrustTarget[] JournalConfirmed(string folder, string role)
+    {
+        var json = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "browser-https", "state.json")))!.AsObject();
+        return [.. (json[role]!["Confirmed"]?.AsArray() ?? []).Select(item =>
             new TrustTarget((string)item!["Kind"]!, (string)item!["Path"]!))];
     }
 
@@ -414,6 +563,8 @@ internal static class BrowserHttpsTests
         public bool FailRemove { get; set; }
         public HashSet<string> UnavailableTargets { get; } = [];
         public string? MachineWideDigest { get; set; }
+        public string? CrashAfterInstallTarget { get; set; }
+        public HashSet<string> GoneTargets { get; } = [];
 
         public HashSet<string> Installed => [.. _byTarget.Values.SelectMany(entries => entries).Concat(Unrelated)];
 
@@ -436,7 +587,18 @@ internal static class BrowserHttpsTests
             }
 
             Entry(target).Add(BrowserCertificate.Digest(certificate));
+            if (CrashAfterInstallTarget == target.ToString())
+            {
+                throw new IOException("simulated process exit after the OS trusted the certificate in " + target);
+            }
         }
+
+        public void Plant(TrustTarget target, X509Certificate2 certificate) =>
+            Entry(target).Add(BrowserCertificate.Digest(certificate));
+
+        public void MakeAvailable(TrustTarget target) => UnavailableTargets.Remove(target.ToString());
+
+        public bool ProfileGone(TrustTarget target) => GoneTargets.Contains(target.ToString());
 
         public void Remove(TrustTarget target, X509Certificate2 certificate, string path, bool permitPrompt, TextWriter output)
         {

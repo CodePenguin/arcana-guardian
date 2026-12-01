@@ -133,7 +133,7 @@ public sealed class BrowserCertificates
 
     public void Run(string action, bool permitPrompt, string? chromium, string? firefox, TextWriter output)
     {
-        if (action is not ("status" or "prepare" or "setup" or "prepare-replacement" or "replace" or "remove"))
+        if (action is not ("status" or "prepare" or "setup" or "prepare-replacement" or "replace" or "remove" or "retire-target"))
         {
             throw new ArgumentException("Unknown browser certificate operation.");
         }
@@ -148,9 +148,9 @@ public sealed class BrowserCertificates
         if (action == "status")
         {
             var snapshot = Read();
-            Describe(snapshot.Active, "Active", output);
-            Describe(snapshot.Pending, "Pending", output);
-            foreach (var retired in snapshot.Retired) Describe(retired, "Retired, cleanup pending", output);
+            Describe(snapshot.Active, Role.Active, false, output);
+            Describe(snapshot.Pending, Role.Pending, snapshot.Active is not null, output);
+            foreach (var retired in snapshot.Retired) Describe(retired, Role.Retired, false, output);
             return;
         }
 
@@ -168,6 +168,12 @@ public sealed class BrowserCertificates
             };
             Save(state);
             CleanRetired(state, permitPrompt, output);
+            return;
+        }
+
+        if (action == "retire-target")
+        {
+            RetireTargets(state, NssTargets(chromium, firefox), output);
             return;
         }
 
@@ -214,24 +220,17 @@ public sealed class BrowserCertificates
 
         using var publicLeaf = ReadPublic(candidate, DateTimeOffset.UtcNow);
         using var checkedKey = OpenGeneration(candidate, DateTimeOffset.UtcNow);
-        output.WriteLine("Browser HTTPS public certificate: " + CertificatePath(candidate));
-        output.WriteLine("SHA-256: " + candidate.Digest);
-        output.WriteLine("SHA-1 for OS confirmation: " + publicLeaf.Thumbprint);
 
-        if (action is "prepare" or "prepare-replacement")
-        {
-            return;
-        }
-
+        bool prepareOnly = action is "prepare" or "prepare-replacement";
         TrustTarget[] targets = [.. candidate.Targets, .. Targets(chromium, firefox),
-            .. (replacing ? state.Active!.Targets : [])];
+            .. (replacing && !prepareOnly ? state.Active!.Targets : [])];
         candidate = candidate with { Targets = [.. targets.Distinct()] };
         if (candidate.Targets.Where(target => target.Path.Length != 0).GroupBy(target => target.Path).Any(group => group.Count() > 1))
         {
             throw new BrowserCertificateException("Select separate NSS databases for Chromium and Firefox.");
         }
 
-        if (candidate.Targets.Length == 0)
+        if (candidate.Targets.Length == 0 && !prepareOnly)
         {
             throw new BrowserCertificateException("Select a Chromium NSS database or a Firefox profile using --chromium-nss or --firefox-nss.");
         }
@@ -244,7 +243,16 @@ public sealed class BrowserCertificates
             Save(state); // A retry can identify the exact certificate and every store after any interruption.
         }
 
+        // Intended trust destinations are journaled before the user is told to import anything by hand.
         Persist(candidate);
+        output.WriteLine("Browser HTTPS public certificate: " + CertificatePath(candidate));
+        output.WriteLine("SHA-256: " + candidate.Digest);
+        output.WriteLine("SHA-1 for OS confirmation: " + publicLeaf.Thumbprint);
+        if (prepareOnly)
+        {
+            return;
+        }
+
         var confirmed = new HashSet<TrustTarget>(ConfirmedTargets(candidate));
         foreach (TrustTarget target in candidate.Targets)
         {
@@ -280,9 +288,14 @@ public sealed class BrowserCertificates
     {
         if (OperatingSystem.IsWindows()) yield return new("windows", "");
         if (OperatingSystem.IsMacOS()) yield return new("macos", "");
-        if (OperatingSystem.IsLinux() && chromium is not null) yield return new("chromium", NssPath(chromium));
-        if (OperatingSystem.IsLinux() && firefox is not null) yield return new("firefox", NssPath(firefox));
+        if (OperatingSystem.IsLinux()) foreach (TrustTarget target in NssTargets(chromium, firefox)) yield return target;
     }
+
+    private static TrustTarget[] NssTargets(string? chromium, string? firefox) =>
+    [
+        .. chromium is null ? [] : new TrustTarget[] { new("chromium", NssPath(chromium)) },
+        .. firefox is null ? [] : new TrustTarget[] { new("firefox", NssPath(firefox)) },
+    ];
 
     private static string NssPath(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
@@ -303,8 +316,73 @@ public sealed class BrowserCertificates
         return complete;
     }
 
-    private void Describe(Generation? generation, string label, TextWriter output)
+    /// <summary>Drops a browser profile from every generation's trust obligations, only once it is provably gone or free of the exact certificate.</summary>
+    private void RetireTargets(Journal state, TrustTarget[] targets, TextWriter output)
     {
+        if (targets.Length == 0)
+        {
+            throw new BrowserCertificateException("Select the obsolete profile with --chromium-nss or --firefox-nss.");
+        }
+
+        Generation[] all = [.. new[] { state.Active, state.Pending }.OfType<Generation>(), .. state.Retired];
+        foreach (TrustTarget target in targets)
+        {
+            var holders = all.Where(generation => generation.Targets.Contains(target)).ToArray();
+            if (holders.Length == 0)
+            {
+                output.WriteLine(target + " is not recorded in any certificate generation.");
+                continue;
+            }
+
+            if (_trust.ProfileGone(target))
+            {
+                output.WriteLine(target + ": the profile directory no longer exists, so no trust can remain there.");
+                continue;
+            }
+
+            foreach (Generation holder in holders.Where(holder => holder.Digest is not null))
+            {
+                bool trusted;
+                try
+                {
+                    using var leaf = ReadRecordedPublic(holder);
+                    trusted = _trust.Contains(target, leaf, CertificatePath(holder));
+                }
+                catch (Exception error) when (IsLifecycleError(error))
+                {
+                    throw new BrowserCertificateException(target + " is inaccessible but not confirmed deleted (" + Detail(error) +
+                        "). Cleanup obligations were kept because the profile may still trust the certificate. Restore access, or delete the " +
+                        "profile directory if it is permanently abandoned, then retry.", error);
+                }
+
+                if (trusted)
+                {
+                    throw new BrowserCertificateException(target + " still trusts generation " + holder.Digest +
+                        ". Finish cleanup with 'using-secrets certificate remove' or 'replace' instead of retiring the target.");
+                }
+            }
+        }
+
+        Generation Drop(Generation generation) => generation with
+        {
+            Targets = [.. generation.Targets.Except(targets)],
+            Confirmed = [.. (generation.Confirmed ?? []).Except(targets)],
+        };
+        Save(new Journal(state.Active is { } active ? Drop(active) : null, state.Pending is { } pending ? Drop(pending) : null,
+            [.. state.Retired.Select(Drop)]));
+        output.WriteLine("Retired the obsolete trust target(s). Run 'using-secrets certificate status' to review what remains.");
+    }
+
+    private enum Role { Active, Pending, Retired }
+
+    private void Describe(Generation? generation, Role role, bool replacing, TextWriter output)
+    {
+        string label = role switch
+        {
+            Role.Active => "Active",
+            Role.Pending => replacing ? "Pending replacement" : "Pending initial certificate",
+            _ => "Retired, cleanup pending",
+        };
         if (generation is null)
         {
             output.WriteLine(label + ": none");
@@ -313,41 +391,98 @@ public sealed class BrowserCertificates
 
         if (generation.Digest is null)
         {
-            output.WriteLine(label + ": preparation interrupted. Repeat the certificate command.");
+            output.WriteLine(label + ": preparation interrupted. Repeat the certificate command, or run 'using-secrets certificate remove'.");
             return;
         }
 
         output.WriteLine(label + " SHA-256: " + generation.Digest);
+        bool certificateOk = false;
+        X509Certificate2? leaf = null;
         try
         {
-            using var leaf = ReadPublic(generation, DateTimeOffset.UtcNow, checkTime: false);
-            output.WriteLine("Expires UTC: " + leaf.NotAfter.ToUniversalTime().ToString("O"));
+            leaf = ReadPublic(generation, DateTimeOffset.UtcNow, checkTime: false);
+            certificateOk = true;
+            output.WriteLine("Integrity: ok");
+            DateTimeOffset expires = leaf.NotAfter.ToUniversalTime();
+            output.WriteLine("Expires UTC: " + expires.ToString("O") + (expires <= DateTimeOffset.UtcNow ? " (expired)" : ""));
+        }
+        catch (Exception error) when (IsLifecycleError(error))
+        {
+            output.WriteLine("Integrity: failed: " + Detail(error));
+        }
+
+        bool keyOk = false;
+        try
+        {
+            using var opened = OpenGeneration(generation, DateTimeOffset.UtcNow);
+            keyOk = true;
+            output.WriteLine("Private key: available and matches the certificate");
+        }
+        catch (Exception error) when (IsLifecycleError(error))
+        {
+            output.WriteLine("Private key: unavailable: " + Detail(error));
+        }
+
+        bool trustComplete = generation.Targets.Length != 0;
+        bool anyTrusted = false;
+        if (leaf is not null)
+        {
             var confirmed = new HashSet<TrustTarget>(ConfirmedTargets(generation));
-            bool complete = generation.Targets.Length != 0;
             foreach (TrustTarget target in generation.Targets)
             {
                 try
                 {
                     bool trusted = _trust.Contains(target, leaf, CertificatePath(generation));
-                    complete &= trusted;
-                    output.WriteLine(target + ": " + (trusted ? "trusted" : "not trusted") +
+                    trustComplete &= trusted;
+                    anyTrusted |= trusted;
+                    output.WriteLine("Trust " + target + ": " + (trusted ? "trusted" : "not trusted") +
                         (confirmed.Contains(target) ? " (install confirmed)" : " (install not confirmed)"));
                 }
                 catch (Exception error) when (IsLifecycleError(error))
                 {
-                    complete = false;
-                    output.WriteLine(target + ": trust check unavailable: " + Detail(error));
+                    trustComplete = false;
+                    anyTrusted = true;
+                    output.WriteLine("Trust " + target + ": check unavailable: " + Detail(error));
                 }
             }
 
-            if (!complete)
+            if (generation.Targets.Any(target => target.Kind == "windows"))
             {
-                output.WriteLine("Setup incomplete: retry 'using-secrets certificate setup' for the affected target.");
+                try
+                {
+                    if (_trust.IsMachineWideTrusted(leaf))
+                    {
+                        output.WriteLine("Trust LocalMachine Root: this exact certificate is trusted machine-wide. " +
+                            "Remove it manually from Trusted Root Certification Authorities on the Local Computer store. " +
+                            "using-secrets never changes machine-wide trust.");
+                    }
+                }
+                catch (Exception error) when (IsLifecycleError(error))
+                {
+                    output.WriteLine("Trust LocalMachine Root: check unavailable: " + Detail(error));
+                }
             }
+
+            leaf.Dispose();
         }
-        catch (Exception error) when (IsLifecycleError(error))
+
+        switch (role)
         {
-            output.WriteLine("Certificate or trust unavailable: " + Detail(error));
+            case Role.Active when !certificateOk || !keyOk:
+                output.WriteLine("Action: the listener cannot start. Run 'using-secrets certificate replace' to issue a new certificate, or 'using-secrets certificate remove'.");
+                break;
+            case Role.Active when !trustComplete:
+                output.WriteLine("Action: trust incomplete. Retry 'using-secrets certificate setup' for the affected target. " +
+                    "A target whose browser profile was deleted can be dropped with 'using-secrets certificate retire-target'.");
+                break;
+            case Role.Pending:
+                output.WriteLine("Action: installation pending. Run 'using-secrets certificate " + (replacing ? "replace" : "setup") +
+                    "' to finish, or 'using-secrets certificate remove' to abandon it.");
+                break;
+            case Role.Retired:
+                output.WriteLine("Action: cleanup pending" + (anyTrusted || !certificateOk ? "" : " (no trust remains; only state is left)") +
+                    ". Run 'using-secrets certificate remove' (or 'replace') to finish.");
+                break;
         }
     }
 
@@ -588,8 +723,7 @@ public sealed class BrowserCertificates
 
     private static TrustTarget[] ConfirmedTargets(Generation generation) => generation.Confirmed ?? [];
 
-    private static TrustTarget[] CleanupTargets(Generation generation) =>
-        generation.Confirmed is { Length: > 0 } confirmed ? confirmed : generation.Targets;
+    private static TrustTarget[] CleanupTargets(Generation generation) => generation.Targets;
 
     private void Save(Journal state) => WriteAtomically(JournalPath, JsonSerializer.SerializeToUtf8Bytes(state));
 
