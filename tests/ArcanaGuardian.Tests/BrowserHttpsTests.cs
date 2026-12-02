@@ -288,6 +288,116 @@ internal static class BrowserHttpsTests
         }
     }
 
+    /// <summary>A real NSS database: the exact certificate is found by its DER under any nickname, and nothing else is touched.</summary>
+    internal static void RunNssIdentity(Action<bool, string> check)
+    {
+        if (!OperatingSystem.IsLinux() || !CertutilAvailable())
+        {
+            Console.WriteLine("  SKIP browser HTTPS NSS identity checks: needs Linux and NSS certutil");
+            return;
+        }
+
+        string folder = Directory.CreateTempSubdirectory("ag-nss-test-").FullName;
+        try
+        {
+            string database = Path.Combine(folder, "nssdb");
+            Directory.CreateDirectory(database);
+            Certutil(database, "-N", "--empty-password");
+            var target = new TrustTarget("chromium", database);
+            var trust = new BrowserTrust();
+            string Write(X509Certificate2 certificate, string name)
+            {
+                string path = Path.Combine(folder, name + ".cer");
+                File.WriteAllBytes(path, certificate.RawData);
+                return path;
+            }
+
+            X509Certificate2 Make()
+            {
+                using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                using var made = BrowserCertificate.Create(key, DateTimeOffset.UtcNow, Guid.NewGuid());
+                return X509CertificateLoader.LoadCertificate(made.RawData);
+            }
+
+            using var exact = Make();
+            using var lookalike = Make();
+            using var squatter = Make();
+            string exactPath = Write(exact, "exact"), lookalikePath = Write(lookalike, "lookalike"), squatterPath = Write(squatter, "squatter");
+
+            Certutil(database, "-A", "-n", "somebody else's cert", "-t", "C,,", "-i", lookalikePath);
+            check(!trust.Present(target, exact, exactPath) && !trust.Contains(target, exact, exactPath),
+                "NSS identity: an unrelated certificate with another nickname is not the exact certificate");
+
+            trust.Install(target, exact, exactPath, false, TextWriter.Null);
+            check(trust.Present(target, exact, exactPath) && trust.Contains(target, exact, exactPath),
+                "NSS identity: installation by the application is found and trusted");
+            trust.Remove(target, exact, exactPath, false, TextWriter.Null);
+            check(!trust.Present(target, exact, exactPath) && Listing(database).Contains("somebody else's cert", StringComparison.Ordinal),
+                "NSS identity: removal deletes only the exact certificate and keeps an unrelated one");
+
+            // A manual import under a nickname of the user's choosing, with different trust settings.
+            Certutil(database, "-A", "-n", "arcana manual import", "-t", "C,,", "-i", exactPath);
+            check(trust.Present(target, exact, exactPath) && !trust.Contains(target, exact, exactPath),
+                "NSS identity: a manual import under another nickname is present, and its trust flags are judged separately");
+            trust.Install(target, exact, exactPath, false, TextWriter.Null);
+            check(trust.Contains(target, exact, exactPath) && Listing(database).Split('\n').Count(line => line.StartsWith("arcana", StringComparison.Ordinal)) == 1,
+                "NSS identity: installing over a manual import fixes its trust without a duplicate entry");
+            trust.Remove(target, exact, exactPath, false, TextWriter.Null);
+            check(!trust.Present(target, exact, exactPath) && Listing(database).Contains("somebody else's cert", StringComparison.Ordinal),
+                "NSS identity: removal finds the exact certificate under a manual nickname and spares unrelated entries");
+
+            // A renamed entry: the same bytes re-imported under a different name after the application's own entry was removed.
+            trust.Install(target, exact, exactPath, false, TextWriter.Null);
+            Certutil(database, "-D", "-n", "arcana-guardian-browser-" + BrowserCertificate.Digest(exact)[..40]);
+            Certutil(database, "-A", "-n", "renamed", "-t", "P,,", "-i", exactPath);
+            check(trust.Present(target, exact, exactPath) && trust.Contains(target, exact, exactPath),
+                "NSS identity: a renamed entry is still the exact certificate");
+            trust.Remove(target, exact, exactPath, false, TextWriter.Null);
+            check(!trust.Present(target, exact, exactPath), "NSS identity: cleanup removes the renamed entry");
+
+            // The nickname the application owns holding other bytes is refused, never overwritten.
+            Certutil(database, "-A", "-n", "arcana-guardian-browser-" + BrowserCertificate.Digest(exact)[..40], "-t", "C,,", "-i", squatterPath);
+            check(Refused(() => trust.Present(target, exact, exactPath)) && Listing(database).Contains("arcana-guardian-browser-", StringComparison.Ordinal),
+                "NSS identity: an owned nickname holding different bytes is refused and left alone");
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+
+        static bool CertutilAvailable()
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("certutil", "-H")
+                { RedirectStandardOutput = true, RedirectStandardError = true });
+                process!.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                return true;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+        }
+
+        static string Listing(string database) => Certutil(database, "-L");
+
+        static string Certutil(string database, params string[] args)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("certutil") { RedirectStandardOutput = true, RedirectStandardError = true };
+            start.ArgumentList.Add("-d");
+            start.ArgumentList.Add("sql:" + database);
+            foreach (string arg in args) start.ArgumentList.Add(arg);
+            using var process = System.Diagnostics.Process.Start(start)!;
+            string output = process.StandardOutput.ReadToEnd();
+            string error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            if (process.ExitCode != 0) throw new InvalidOperationException("certutil " + string.Join(' ', args) + " failed: " + error);
+            return output;
+        }
+    }
+
     /// <summary>Real filesystem checks: only a listable, non-empty parent that lacks the exact name proves a profile is gone.</summary>
     internal static void RunProfileDetection(Action<bool, string> check)
     {
@@ -324,11 +434,17 @@ internal static class BrowserHttpsTests
             {
                 Directory.CreateSymbolicLink(profile, Path.Combine(folder, "vanished-target"));
                 check(!BrowserTrust.ProfilePositivelyAbsent(profile), "profile detection: a broken link is not absence");
-                Directory.Delete(profile);
+                if (OperatingSystem.IsWindows()) Directory.Delete(profile); else File.Delete(profile);
+
+                string brokenAncestor = Path.Combine(folder, "moved-home");
+                Directory.CreateSymbolicLink(brokenAncestor, Path.Combine(folder, "unmounted-volume"));
+                check(!BrowserTrust.ProfilePositivelyAbsent(Path.Combine(brokenAncestor, "profiles", "main")),
+                    "profile detection: a profile under a broken ancestor link is not absence");
+                if (OperatingSystem.IsWindows()) Directory.Delete(brokenAncestor); else File.Delete(brokenAncestor);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
             {
-                Console.WriteLine("  SKIP profile detection broken link check: symbolic links are not permitted here");
+                Console.WriteLine("  SKIP profile detection broken link check: symbolic links are not permitted here (" + error.GetType().Name + ": " + error.Message + ")");
             }
 
             if (!OperatingSystem.IsWindows() && Environment.UserName != "root")

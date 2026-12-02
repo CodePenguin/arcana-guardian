@@ -344,7 +344,7 @@ public sealed class BrowserCertificates
 
             if (_trust.ProfileGone(target))
             {
-                output.WriteLine(target + ": the profile directory no longer exists, so no trust can remain there.");
+                output.WriteLine(target + ": nothing was found at that path. If the profile was moved or renamed rather than deleted, it can still trust this certificate and must be cleaned by hand.");
                 continue;
             }
 

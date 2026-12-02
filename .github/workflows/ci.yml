@@ -33,6 +33,10 @@ jobs:
         node-version: 22 # the .NET build builds the administration web application; pinned so runner images cannot drift
     - name: Build
       run: dotnet build arcana-guardian.slnx
+    - name: Install NSS tools
+      # The NSS trust checks run against a real disposable certificate database.
+      if: runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y libnss3-tools
     - name: Test
       # The runner prints "N passed, M failed" and exits non-zero when anything failed.
       run: dotnet run --no-build --project tests/ArcanaGuardian.Tests

@@ -466,6 +466,7 @@ internal static class Program
             BrowserHttpsTests.RunTrustRemediation(Check);
             BrowserHttpsTests.RunLifecycleHardening(Check);
             BrowserHttpsTests.RunProfileDetection(Check);
+            BrowserHttpsTests.RunNssIdentity(Check);
             BrowserHttpsTests.RunRemoteListenerSeparation(Check);
         }
 

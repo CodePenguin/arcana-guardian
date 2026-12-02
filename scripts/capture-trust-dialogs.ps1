@@ -6,14 +6,19 @@
     Default mode only looks. It saves a cropped screenshot of each "Security Warning" and "Root Certificate Store" dialog and
     clicks nothing, so a person approves the trust change after checking the thumbprint, as production requires.
 
-    -Approve is an explicit opt-in for unattended, disposable test runs. It also needs -AnnounceFile, written by
-    `dotnet run --project tests/ArcanaGuardian.E2E -- --browser-https msedge --announce <file>`, which names the test process
-    and its isolated state folder. A dialog is approved only when all of these hold:
+    -Approve is an explicit opt-in for unattended, disposable test runs. It also needs -AnnounceFile, which
+    `dotnet run --project tests/ArcanaGuardian.E2E -- --browser-https msedge --announce <file>` writes: the test process id
+    and, before each trust operation, the exact operation (install or delete) and SHA-1 it is about to perform. A dialog is
+    approved only when all of these hold:
       - it belongs to that exact process,
-      - its SHA-1 thumbprint equals the SHA-1 of a certificate file in that run's isolated browser-https folder,
       - it names arcana-guardian.localhost,
-      - and its operation is the expected one: an install for "Security Warning", a delete for "Root Certificate Store".
-    Every other dialog is left alone. Nothing here changes machine-wide trust or relaxes certificate validation.
+      - its title and text agree on an install ("Security Warning") or a delete ("Root Certificate Store"),
+      - its SHA-1 thumbprint and that operation match an announced entry that no earlier dialog has used,
+      - and the same facts still hold when the Yes button is invoked.
+    Each announced entry is used once, so stale, unexpected and repeated dialogs are left alone. The Yes button is invoked
+    through UI Automation, or, when the dialog's Yes button offers no UI Automation pattern, by sending BM_CLICK to that
+    button's own window handle after proving it is a Button inside the verified dialog. The dialog is otherwise left for a
+    person. Nothing ever moves the mouse or clicks screen coordinates. Every other dialog is left alone. Nothing here changes machine-wide trust or relaxes certificate validation.
 
     The watcher stops at the stop file, at the timeout, when the announced test process has exited, or on Ctrl+C, and always
     releases its resources. Windows PowerShell 5.1 (UI Automation) in an interactive session.
@@ -34,7 +39,11 @@ if ($Approve -and -not $AnnounceFile) {
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 Add-Type -Namespace Native -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
-Add-Type -Namespace Native -Name Mouse -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);'
+Add-Type -Namespace Native -Name Button -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int count);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+'@
 [void][Native.Dpi]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
@@ -48,32 +57,40 @@ $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $captured = 0
 $approved = 0
 $seen = @{}
-$announced = $null
+$used = @{}
 
 function Get-Announcement {
     if (-not (Test-Path -LiteralPath $AnnounceFile)) { return $null }
     try {
         $value = Get-Content -LiteralPath $AnnounceFile -Raw | ConvertFrom-Json
-        if ($value.pid -and $value.folder -and (Test-Path -LiteralPath (Join-Path $value.folder 'browser-https') -PathType Container)) { return $value }
+        if ($value.pid) { return $value }
     }
     catch { }
     return $null
 }
 
-function Get-ExpectedThumbprints($announcement) {
-    $directory = Join-Path $announcement.folder 'browser-https'
-    foreach ($file in Get-ChildItem -LiteralPath $directory -Filter '*.cer' -File -ErrorAction SilentlyContinue) {
-        $sha1 = [System.Security.Cryptography.SHA1]::Create()
-        try { ([BitConverter]::ToString($sha1.ComputeHash([IO.File]::ReadAllBytes($file.FullName))) -replace '-', '') }
-        finally { $sha1.Dispose() }
+function Get-DialogFacts($window) {
+    $body = (@($window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+        ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join ' ')
+    $operation = $null
+    if ($window.Current.Name -eq 'Security Warning' -and $body -match 'install a certificate') { $operation = 'install' }
+    elseif ($window.Current.Name -eq 'Root Certificate Store' -and $body -match 'DELETE the following certificate') { $operation = 'delete' }
+    $match = [regex]::Match(($body -replace '\s', ''), 'Thumbprint\(sha1\):([0-9A-Fa-f]{40})')
+    $thumbprint = $null
+    if ($match.Success) { $thumbprint = $match.Groups[1].Value.ToUpperInvariant() }
+    [pscustomobject]@{
+        Operation  = $operation
+        Thumbprint = $thumbprint
+        Host       = [bool]($body -match 'arcana-guardian\.localhost')
+        ProcessId  = $window.Current.ProcessId
     }
 }
 
 try {
     while ((Get-Date) -lt $deadline -and -not ($StopFile -and (Test-Path -LiteralPath $StopFile))) {
         if ($Approve) {
-            if ($null -eq $announced) { $announced = Get-Announcement }
-            elseif (-not (Get-Process -Id $announced.pid -ErrorAction SilentlyContinue)) { break }
+            $announced = Get-Announcement
+            if ($announced -and -not (Get-Process -Id $announced.pid -ErrorAction SilentlyContinue)) { break }
         }
 
         foreach ($window in $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)) {
@@ -100,31 +117,56 @@ try {
             Write-Host "Captured '$name' to $file"
             if (-not $Approve) { continue }
 
-            $body = (@($window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join ' ')
-            $compact = $body -replace '\s', ''
-            $thumbprints = @(if ($announced) { Get-ExpectedThumbprints $announced })
+            $facts = Get-DialogFacts $window
+            $announcement = Get-Announcement
+            $entry = $null
+            if ($announcement -and $facts.Operation -and $facts.Thumbprint) {
+                $entry = @($announcement.expected) | Where-Object {
+                    $_.op -eq $facts.Operation -and $_.sha1 -eq $facts.Thumbprint -and -not $used.ContainsKey("$($_.op):$($_.sha1)")
+                } | Select-Object -First 1
+            }
+
             $problems = @()
-            if ($null -eq $announced) { $problems += 'the disposable run has not announced itself' }
-            elseif ($window.Current.ProcessId -ne [int]$announced.pid) { $problems += 'it belongs to a different process' }
-            if (-not ($thumbprints | Where-Object { $compact -match [regex]::Escape($_) })) { $problems += 'its thumbprint is not a certificate of this run' }
-            if ($body -notmatch 'arcana-guardian\.localhost') { $problems += 'it does not name arcana-guardian.localhost' }
-            if ($body -notmatch [regex]::Escape($expected[$name])) { $problems += 'it is not the expected operation' }
+            if ($null -eq $announcement) { $problems += 'the disposable run has not announced itself' }
+            elseif ($facts.ProcessId -ne [int]$announcement.pid) { $problems += 'it belongs to a different process' }
+            if (-not $facts.Operation) { $problems += 'its title and text do not describe an install or a delete' }
+            if (-not $facts.Host) { $problems += 'it does not name arcana-guardian.localhost' }
+            if ($null -eq $entry) { $problems += 'no unused announced operation matches its thumbprint and operation' }
             if ($problems.Count -gt 0) {
                 Write-Warning ("Left '$name' alone: " + ($problems -join '; '))
                 continue
             }
 
+            # Revalidate immediately before acting: the same window, still the same dialog about the same certificate.
+            Start-Sleep -Milliseconds 150
+            $again = $null
+            try { $again = Get-DialogFacts $window } catch { }
             $pattern = $null
+            if ($null -eq $again -or $window.Current.Name -ne $name -or $window.Current.NativeWindowHandle -ne $handle -or
+                $again.ProcessId -ne $facts.ProcessId -or $again.Operation -ne $facts.Operation -or $again.Thumbprint -ne $facts.Thumbprint) {
+                Write-Warning "Left '$name' alone: the dialog changed after it was checked."
+                continue
+            }
+
+            # Invoke the verified Yes button itself, never a screen position: through UI Automation when it offers that, otherwise
+            # by sending BM_CLICK to that button's own window handle after proving it is a Button inside the verified dialog.
             if ($yes.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
                 $pattern.Invoke()
             }
             else {
-                $point = $yes.GetClickablePoint()
-                [void][Native.Mouse]::SetCursorPos([int]$point.X, [int]$point.Y)
-                [Native.Mouse]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero)
-                [Native.Mouse]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero)
+                $button = [IntPtr]$yes.Current.NativeWindowHandle
+                $class = New-Object System.Text.StringBuilder 64
+                if ($button -ne [IntPtr]::Zero) { [void][Native.Button]::GetClassName($button, $class, 64) }
+                $owner = if ($button -ne [IntPtr]::Zero) { [Native.Button]::GetAncestor($button, 2) } else { [IntPtr]::Zero }
+                if ($class.ToString() -ne 'Button' -or $owner -ne [IntPtr]$handle) {
+                    Write-Warning "Left '$name' for a person: its Yes button is not a verifiable Button of that dialog."
+                    continue
+                }
+
+                [void][Native.Button]::SendMessage($button, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
             }
 
+            $used["$($entry.op):$($entry.sha1)"] = $true
             $approved++
             Write-Host "Approved '$name' after verifying process, thumbprint and operation."
         }

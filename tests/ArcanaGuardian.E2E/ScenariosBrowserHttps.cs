@@ -39,11 +39,8 @@ internal static class ScenariosBrowserHttps
             : "chromium";
         using var rig = new Rig(trusted: false);
         var certificates = new BrowserCertificates(rig.Folder);
-        if (announce is not null)
-        {
-            // Lets an opted-in dialog watcher tell this disposable run's trust prompts from any other. Nothing here approves anything.
-            await File.WriteAllTextAsync(announce, System.Text.Json.JsonSerializer.Serialize(new { pid = Environment.ProcessId, folder = rig.Folder }));
-        }
+        var announcement = new Announcement(announce, rig.Folder);
+        List<string> live = [];
 
         var checks = new S("browser-https");
         string trusted = "";
@@ -55,6 +52,11 @@ internal static class ScenariosBrowserHttps
         try
         {
             Console.WriteLine("Disposable HTTPS scenario. Verify each Windows confirmation against the printed SHA-1.");
+            // Each trust prompt is announced with its operation and exact SHA-1 before it can appear. Nothing here approves anything.
+            certificates.Run("prepare", true, profile, null, TextWriter.Null);
+            string initialSha1 = PreparedSha1(rig.Folder, trustThumbprints);
+            announcement.Expect("install", initialSha1);
+            live.Add(initialSha1);
             certificates.Run("setup", true, profile, null, Console.Out);
             using (var initial = certificates.Open())
             {
@@ -98,7 +100,13 @@ internal static class ScenariosBrowserHttps
                 await Spa.SignIn(browser, second, checks);
             }
 
+            certificates.Run("prepare-replacement", true, profile, null, TextWriter.Null);
+            string replacementSha1 = PreparedSha1(rig.Folder, trustThumbprints);
+            announcement.Expect("install", replacementSha1);
+            announcement.Expect("delete", sha1);
             certificates.Run("replace", true, profile, null, Console.Out);
+            live.Remove(sha1);
+            live.Add(replacementSha1);
             using (var replacement = certificates.Open())
             {
                 active = BrowserCertificate.Digest(replacement);
@@ -147,6 +155,7 @@ internal static class ScenariosBrowserHttps
                     await WaitForFileConfirmationAsync(confirmationFile, "remove", "cleanup confirmation");
                 }
 
+                foreach (string remaining in live) announcement.Expect("delete", remaining);
                 certificates.Run("remove", true, profile, null, Console.Out);
             }
             catch
@@ -260,6 +269,27 @@ internal static class ScenariosBrowserHttps
         }
 
         checks.Check(!loaded, "the browser rejects the leaf for an incorrect hostname with default validation");
+    }
+
+    /// <summary>The SHA-1 of the prepared certificate file that no earlier step has used.</summary>
+    private static string PreparedSha1(string folder, IReadOnlyCollection<string> known) =>
+        Directory.GetFiles(Path.Combine(folder, "browser-https"), "*.cer")
+            .Select(file => X509CertificateLoader.LoadCertificate(File.ReadAllBytes(file)).Thumbprint)
+            .Single(thumbprint => !known.Contains(thumbprint, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Writes the trust operations this run is about to perform, for a watcher that was explicitly opted in to approve them.</summary>
+    private sealed class Announcement(string? path, string folder)
+    {
+        private readonly List<object> _expected = [];
+
+        public void Expect(string operation, string sha1)
+        {
+            if (path is null) return;
+            _expected.Add(new { op = operation, sha1 = sha1.ToUpperInvariant() });
+            string temporary = path + ".new";
+            File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(new { pid = Environment.ProcessId, folder, expected = _expected }));
+            File.Move(temporary, path, overwrite: true);
+        }
     }
 
     private static async Task WaitForFileConfirmationAsync(string file, string expected, string description)
