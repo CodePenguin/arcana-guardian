@@ -627,7 +627,7 @@ internal static class BrowserHttpsTests
             trust.UnavailableTargets.Add(flagged.ToString());
             Run("retire-target", flagged.Path);
             trust.UnavailableTargets.Clear();
-            
+
             // Preparation must record its destinations: replacement inherits the active targets.
             var inherited = new TrustTarget("chromium", Path.Combine(folder, "inherited-profile"));
             InjectTarget(folder, inherited);
