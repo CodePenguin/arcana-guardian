@@ -23,9 +23,15 @@ internal interface IBrowserTrust
     void Install(TrustTarget target, X509Certificate2 certificate, string path, bool permitPrompt, TextWriter output);
     void Remove(TrustTarget target, X509Certificate2 certificate, string path, bool permitPrompt, TextWriter output);
     bool IsMachineWideTrusted(X509Certificate2 certificate) => false;
+
+    /// <summary>True when the exact certificate is in the target's store, whatever its trust settings. Throws when the store cannot be read.</summary>
+    bool Present(TrustTarget target, X509Certificate2 certificate, string path) => Contains(target, certificate, path);
+
+    /// <summary>True only when the target's browser profile is positively established as absent. Anything ambiguous is false.</summary>
+    bool ProfileGone(TrustTarget target) => false;
 }
 
-internal sealed class BrowserTrust : IBrowserTrust
+internal sealed partial class BrowserTrust : IBrowserTrust
 {
     public bool Contains(TrustTarget target, X509Certificate2 certificate, string path)
     {
@@ -44,7 +50,7 @@ internal sealed class BrowserTrust : IBrowserTrust
                 Run("/usr/bin/security", "verify-cert", "-c", path, "-p", "ssl", "-s", BrowserAddress.Host).Code == 0;
         }
 
-        (bool present, string flags) = NssEntry(target, certificate);
+        (bool present, string flags, _) = NssEntry(target, certificate);
         return present && flags == Flags(target);
     }
 
@@ -97,11 +103,79 @@ internal sealed class BrowserTrust : IBrowserTrust
             return;
         }
 
-        if (NssEntry(target, certificate).Present)
+        (bool found, _, string? existingNickname) = NssEntry(target, certificate);
+        if (found)
         {
-            Nss(target, "-D", "-n", Nickname(certificate));
+            Nss(target, "-D", "-n", existingNickname!);
             if (NssEntry(target, certificate).Present) throw new BrowserCertificateException("NSS still contains the exact obsolete browser certificate.");
         }
+    }
+
+    public bool Present(TrustTarget target, X509Certificate2 certificate, string path)
+    {
+        if (target.Kind == "windows" && OperatingSystem.IsWindows())
+        {
+            using var store = new X509Store(StoreName.Root, StoreLocation.CurrentUser);
+            store.Open(OpenFlags.ReadOnly);
+            return WindowsEntries(store, certificate).Any();
+        }
+
+        if (target.Kind == "macos" && OperatingSystem.IsMacOS())
+        {
+            return MacLoginContains(certificate);
+        }
+
+        return NssEntry(target, certificate).Present;
+    }
+
+    public bool ProfileGone(TrustTarget target) => target.Kind is "chromium" or "firefox" && ProfilePositivelyAbsent(target.Path);
+
+    /// <summary>
+    /// A directory counts as gone only when its parent is a real, listable, non-empty directory whose listing lacks the exact name and nothing at the path
+    /// can be a link, a file or a denied path. A missing name under an empty parent could be an unmounted volume, so it is not proof. A rename is
+    /// indistinguishable from a deletion here; a renamed profile can still hold the certificate and has to be cleaned by hand.
+    /// </summary>
+    internal static bool ProfilePositivelyAbsent(string path)
+    {
+        try
+        {
+            string trimmed = System.IO.Path.TrimEndingDirectorySeparator(path);
+            string? parent = System.IO.Path.GetDirectoryName(trimmed);
+            string name = System.IO.Path.GetFileName(trimmed);
+            if (parent is null || name.Length == 0 || new FileInfo(trimmed).LinkTarget is not null)
+            {
+                return false;
+            }
+
+            if (!Directory.Exists(parent) || new DirectoryInfo(parent).LinkTarget is not null)
+            {
+                return false;
+            }
+
+            var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            bool any = false;
+            foreach (string entry in Directory.EnumerateFileSystemEntries(parent))
+            {
+                any = true;
+                if (string.Equals(System.IO.Path.GetFileName(entry), name, comparison))
+                {
+                    return false;
+                }
+            }
+
+            // Listing proved the name is not there. Ask for the path itself as well: a denied or broken answer is not absence.
+            return any && !Directory.Exists(trimmed) && !File.Exists(trimmed) && !SomethingAt(trimmed);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static bool SomethingAt(string path)
+    {
+        var info = new FileInfo(path);
+        return info.LinkTarget is not null || info.Attributes != (FileAttributes)(-1);
     }
 
     [SupportedOSPlatform("windows")]
@@ -155,24 +229,42 @@ internal sealed class BrowserTrust : IBrowserTrust
     private static string Flags(TrustTarget target) => target.Kind == "chromium" ? "P,," : "C,,";
     private static string Nickname(X509Certificate2 certificate) => "arcana-guardian-browser-" + BrowserCertificate.Digest(certificate)[..40];
 
-    private static (bool Present, string Flags) NssEntry(TrustTarget target, X509Certificate2 certificate)
+    /// <summary>
+    /// Finds the exact certificate in an NSS database by its DER, under whatever nickname it was imported with: NSS keeps one entry per certificate
+    /// and keeps its first nickname, so a manual import under another name would otherwise escape detection and cleanup. Certificates that merely
+    /// share a subject or key are never matched. A nickname we own that holds different bytes is refused rather than touched.
+    /// </summary>
+    private static (bool Present, string Flags, string? Nickname) NssEntry(TrustTarget target, X509Certificate2 certificate)
     {
-        string nickname = Nickname(certificate);
-        string listing = Nss(target, "-L");
-        string? entry = listing.Split('\n').SingleOrDefault(line =>
-            line.StartsWith(nickname, StringComparison.Ordinal) && line.Length > nickname.Length &&
-            char.IsWhiteSpace(line[nickname.Length]));
-        if (entry is null) return (false, "");
-
-        string pem = Nss(target, "-L", "-n", nickname, "-a");
-        using var loaded = X509Certificate2.CreateFromPem(pem);
-        if (!loaded.RawData.AsSpan().SequenceEqual(certificate.RawData))
+        string ours = Nickname(certificate);
+        var matches = new List<(string Nickname, string Flags)>();
+        foreach (string line in Nss(target, "-L").Split('\n'))
         {
-            throw new BrowserCertificateException("An NSS entry has the expected nickname but different certificate bytes. It was left alone.");
+            Match entry = NssListing().Match(line.TrimEnd('\r'));
+            if (!entry.Success) continue;
+
+            string nickname = entry.Groups["nick"].Value;
+            using var loaded = X509Certificate2.CreateFromPem(Nss(target, "-L", "-n", nickname, "-a"));
+            if (loaded.RawData.AsSpan().SequenceEqual(certificate.RawData))
+            {
+                matches.Add((nickname, entry.Groups["flags"].Value));
+            }
+            else if (nickname == ours)
+            {
+                throw new BrowserCertificateException("An NSS entry has the expected nickname but different certificate bytes. It was left alone.");
+            }
         }
 
-        return (true, entry[nickname.Length..].Trim());
+        if (matches.Count > 1)
+        {
+            throw new BrowserCertificateException("NSS lists the exact browser certificate more than once. It was left alone.");
+        }
+
+        return matches.Count == 0 ? (false, "", null) : (true, matches[0].Flags, matches[0].Nickname);
     }
+
+    [GeneratedRegex(@"^(?<nick>\S.*?)\s+(?<flags>[A-Za-z]*,[A-Za-z]*,[A-Za-z]*)\s*$")]
+    private static partial Regex NssListing();
 
     private static string Nss(TrustTarget target, params string[] args)
     {
@@ -184,7 +276,7 @@ internal sealed class BrowserTrust : IBrowserTrust
         string database = Path.Combine(target.Path, "cert9.db");
         if (!File.Exists(database))
         {
-            throw new BrowserCertificateException("No existing SQL NSS database in " + target.Path + ". Start and close the browser to initialize the intended profile.");
+            throw new BrowserCertificateException("No existing SQL NSS database in " + target.Path + ". Start and close the browser to initialize the intended profile. If the profile was permanently deleted, run 'using-secrets certificate retire-target' with its --chromium-nss or --firefox-nss path.");
         }
 
         var result = Run("certutil", ["-d", "sql:" + target.Path, .. args]);

@@ -20,7 +20,7 @@ internal static class GrantTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-grant-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-grant-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

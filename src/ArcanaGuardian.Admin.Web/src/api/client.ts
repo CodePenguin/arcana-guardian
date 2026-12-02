@@ -46,8 +46,8 @@ export class ApiError extends Error {
 
 const BROWSER_PATH = '/api/v1/browser'
 
-const SESSION_KEY = 'ws.session-secret'
-const BROWSER_KEY = 'ws.browser-secret'
+const SESSION_KEY = 'ag.session-secret'
+const BROWSER_KEY = 'ag.browser-secret'
 
 function read(key: string): string | null {
   try {
@@ -69,7 +69,7 @@ function write(key: string, value: string | null): void {
   }
 }
 
-const PENDING_KEY = 'ws.pending-authorization'
+const PENDING_KEY = 'ag.pending-authorization'
 const PENDING_MAX_AGE_MS = 40 * 60 * 1000
 
 /** The authorization this tab is waiting on: only what is needed to ask the service what became of it, and to name it. */

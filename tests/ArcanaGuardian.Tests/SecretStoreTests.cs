@@ -33,7 +33,7 @@ internal static class SecretStoreTests
 {
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-store-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-store-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {

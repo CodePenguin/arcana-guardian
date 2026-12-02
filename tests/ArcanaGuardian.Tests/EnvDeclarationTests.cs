@@ -45,7 +45,7 @@ internal static class EnvDeclarationTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-env-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-env-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {

@@ -13,7 +13,7 @@ internal static class BlockedRunTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-blocked-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-blocked-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         try
         {

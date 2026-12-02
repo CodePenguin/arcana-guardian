@@ -26,7 +26,7 @@ internal static class ProviderDeliveryTests
 
     private sealed class Rig : IDisposable
     {
-        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ws-providerdelivery-" + Guid.NewGuid().ToString("N"));
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ag-providerdelivery-" + Guid.NewGuid().ToString("N"));
         private readonly Dictionary<int, SoftwareSigningKey> _signing = [];
         private readonly Dictionary<Guid, FakeProviderAdapter> _adapters = [];
 

@@ -14,7 +14,7 @@ internal static class KeyStoreTests
 
     public static Task Run(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-keystore-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-keystore-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         TextWriter? before = TerminalPrompt.Output;
         StringWriter terminal = new();

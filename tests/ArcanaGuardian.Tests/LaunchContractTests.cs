@@ -262,7 +262,7 @@ internal static class LaunchContractTests
 
     private static void Binding(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-launch-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-launch-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {

@@ -23,7 +23,7 @@ public abstract record CliCommand
     /// <summary>admin (no further words): go to the authority's admin web app, where all administration lives (machines, grants, audit, settings, lock and unlock). It has no verbs.</summary>
     public sealed record AdminApp : CliCommand;
 
-    /// <summary>certificate status|prepare|setup|prepare-replacement|replace|remove: manage the dedicated local browser HTTPS leaf and its exact-certificate trust.</summary>
+    /// <summary>certificate status|prepare|setup|prepare-replacement|replace|remove|retire-target: manage the dedicated local browser HTTPS leaf and its exact-certificate trust.</summary>
     public sealed record Certificate(string Action, string? Chromium, string? Firefox) : CliCommand;
 
     /// <summary>approve --secrets ... --reason ... -- PROGRAM [ARGS...]: the approval of a run (same grammar), but it makes a grant for the request and launches nothing.</summary>
@@ -211,8 +211,8 @@ public static class CliArgs
     /// <summary>certificate ...: manage the dedicated local browser HTTPS leaf and its exact-certificate trust.</summary>
     private static CliCommand? ParseCertificate(IReadOnlyList<string> args, out string error)
     {
-        error = "Usage: using-secrets certificate status|prepare|setup|prepare-replacement|replace|remove [--chromium-nss DIR] [--firefox-nss DIR]";
-        if (args.Count < 2 || args[1] is not ("status" or "prepare" or "setup" or "prepare-replacement" or "replace" or "remove"))
+        error = "Usage: using-secrets certificate status|prepare|setup|prepare-replacement|replace|remove|retire-target [--chromium-nss DIR] [--firefox-nss DIR]";
+        if (args.Count < 2 || args[1] is not ("status" or "prepare" or "setup" or "prepare-replacement" or "replace" or "remove" or "retire-target"))
         {
             return null;
         }
@@ -220,7 +220,7 @@ public static class CliArgs
         string? chromium = null, firefox = null;
         for (int i = 2; i < args.Count; i += 2)
         {
-            if (i + 1 >= args.Count || args[1] is not ("setup" or "replace") || !OperatingSystem.IsLinux())
+            if (i + 1 >= args.Count || args[1] is not ("prepare" or "setup" or "prepare-replacement" or "replace" or "retire-target") || !OperatingSystem.IsLinux())
             {
                 return null;
             }

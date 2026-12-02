@@ -15,7 +15,7 @@ afterEach(() => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
 })
 
-const BUNDLE = 'ws-invite-SECRETBUNDLE'
+const BUNDLE = 'ag-invite-SECRETBUNDLE'
 const invitationResult = (extra = {}) => ({ outcome: 'applied' as const, code: null, detail: null, link: null, invitation: { id: 'inv-0001', expires: '2026-11-09T10:10:00Z', bundle: BUNDLE }, invitationGone: false, ...extra })
 const createReplies = {
   'GET /api/v1/machines': { body: { items: [] } },

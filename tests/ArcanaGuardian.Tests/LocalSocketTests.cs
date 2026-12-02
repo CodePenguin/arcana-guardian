@@ -27,7 +27,7 @@ internal static class LocalSocketTests
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     private static async Task SocketChecks(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-sock-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-sock-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
@@ -220,7 +220,7 @@ internal static class LocalSocketTests
         check(Resolve(false, true, null, 501, allPrivate) != Resolve(false, true, null, 502, allPrivate) && Resolve(true, false, null, 1000, allPrivate) != Resolve(true, false, null, 1001, allPrivate), "directory: two users get two different fallback directories");
         check(((UnixSocketEndpoint)LocalEndpoint.ForCommandLine()).Directory != "/tmp/arcana-guardian", "directory: the real default is never the shared name /tmp/arcana-guardian");
 
-        string parent = Path.Combine(Path.GetTempPath(), "ws-hard-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-hard-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         File.SetUnixFileMode(parent, Private);
         List<Socket> held = [];

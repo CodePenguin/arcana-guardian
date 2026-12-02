@@ -13,6 +13,14 @@ internal static class ScenariosBrowserHttps
 {
     public static async Task<int> RunAsync(string[] args)
     {
+        string? announce = null;
+        int announceAt = Array.FindIndex(args, arg => arg.Equals("--announce", StringComparison.OrdinalIgnoreCase));
+        if (announceAt >= 0)
+        {
+            announce = announceAt + 1 < args.Length ? args[announceAt + 1] : throw new ArgumentException("--announce needs a file path.");
+            args = [.. args.Where((_, index) => index != announceAt && index != announceAt + 1)];
+        }
+
         if (OperatingSystem.IsLinux() && args is ["firefox", var firefoxProfile])
         {
             return await RunFirefoxAsync(firefoxProfile);
@@ -31,6 +39,9 @@ internal static class ScenariosBrowserHttps
             : "chromium";
         using var rig = new Rig(trusted: false);
         var certificates = new BrowserCertificates(rig.Folder);
+        var announcement = new Announcement(announce, rig.Folder);
+        List<string> live = [];
+
         var checks = new S("browser-https");
         string trusted = "";
         string? active = null;
@@ -41,7 +52,13 @@ internal static class ScenariosBrowserHttps
         try
         {
             Console.WriteLine("Disposable HTTPS scenario. Verify each Windows confirmation against the printed SHA-1.");
-            certificates.Run("setup", true, profile, null, Console.Out);
+            // Each trust prompt is announced with its operation and exact SHA-1 before it can appear. Nothing here approves anything.
+            certificates.Run("prepare", true, profile, null, TextWriter.Null);
+            string initialSha1 = PreparedSha1(rig.Folder, trustThumbprints);
+            live.Add(initialSha1);
+            announcement.Begin(("install", initialSha1));
+            try { certificates.Run("setup", true, profile, null, Console.Out); }
+            finally { announcement.End(); }
             using (var initial = certificates.Open())
             {
                 trusted = BrowserCertificate.Digest(initial);
@@ -84,7 +101,13 @@ internal static class ScenariosBrowserHttps
                 await Spa.SignIn(browser, second, checks);
             }
 
-            certificates.Run("replace", true, profile, null, Console.Out);
+            certificates.Run("prepare-replacement", true, profile, null, TextWriter.Null);
+            string replacementSha1 = PreparedSha1(rig.Folder, trustThumbprints);
+            announcement.Begin(("install", replacementSha1), ("delete", sha1));
+            try { certificates.Run("replace", true, profile, null, Console.Out); }
+            finally { announcement.End(); }
+            live.Remove(sha1);
+            live.Add(replacementSha1);
             using (var replacement = certificates.Open())
             {
                 active = BrowserCertificate.Digest(replacement);
@@ -133,7 +156,9 @@ internal static class ScenariosBrowserHttps
                     await WaitForFileConfirmationAsync(confirmationFile, "remove", "cleanup confirmation");
                 }
 
-                certificates.Run("remove", true, profile, null, Console.Out);
+                announcement.Begin([.. live.Select(remaining => ("delete", remaining))]);
+                try { certificates.Run("remove", true, profile, null, Console.Out); }
+                finally { announcement.End(); }
             }
             catch
             {
@@ -246,6 +271,41 @@ internal static class ScenariosBrowserHttps
         }
 
         checks.Check(!loaded, "the browser rejects the leaf for an incorrect hostname with default validation");
+    }
+
+    /// <summary>The SHA-1 of the prepared certificate file that no earlier step has used.</summary>
+    private static string PreparedSha1(string folder, IReadOnlyCollection<string> known) =>
+        Directory.GetFiles(Path.Combine(folder, "browser-https"), "*.cer")
+            .Select(file => X509CertificateLoader.LoadCertificate(File.ReadAllBytes(file)).Thumbprint)
+            .Single(thumbprint => !known.Contains(thumbprint, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Writes the trust operations this run is about to perform, for a watcher that was explicitly opted in to approve them.</summary>
+    private sealed class Announcement(string? path, string folder)
+    {
+        private readonly List<object> _expected = [];
+
+        /// <summary>Announces the operations of the one lifecycle command about to run, replacing any earlier announcement.</summary>
+        public void Begin(params (string Operation, string Sha1)[] operations)
+        {
+            _expected.Clear();
+            foreach ((string operation, string sha1) in operations) _expected.Add(new { op = operation, sha1 = sha1.ToUpperInvariant() });
+            Write();
+        }
+
+        /// <summary>Withdraws everything once the command has returned, so an operation that finished without a dialog cannot approve a later one.</summary>
+        public void End()
+        {
+            _expected.Clear();
+            Write();
+        }
+
+        private void Write()
+        {
+            if (path is null) return;
+            string temporary = path + ".new";
+            File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(new { pid = Environment.ProcessId, folder, expected = _expected }));
+            File.Move(temporary, path, overwrite: true);
+        }
     }
 
     private static async Task WaitForFileConfirmationAsync(string file, string expected, string description)

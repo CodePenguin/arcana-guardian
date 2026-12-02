@@ -19,7 +19,7 @@ internal static class HandleFaultTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-fault-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-fault-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Action<string, string>? saved = HandleGuard.Fault;
         HandleGuard.Fault = (_, _) =>

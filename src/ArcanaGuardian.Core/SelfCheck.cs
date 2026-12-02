@@ -16,7 +16,7 @@ public static class SelfCheck
 {
     public static async Task<int> RunAsync(TextWriter output)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-self-check-" + Guid.NewGuid().ToString("N")[..12]);
+        string folder = Path.Combine(Path.GetTempPath(), "ag-self-check-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(folder);
         List<string> problems = [];
         string backend = "";
@@ -27,7 +27,7 @@ public static class SelfCheck
         BrowserCertificates certificates = new(folder);
         try
         {
-            certificates.Run("prepare", false, null, null, TextWriter.Null);
+            certificates.Run("prepare", false, null, null, TextWriter.Null, inspectionOnly: true);
             using X509Certificate2 browserKey = certificates.OpenPreparedForTest();
             using X509Certificate2 publicLeaf = X509CertificateLoader.LoadCertificate(browserKey.RawData);
             using SoftwareSigningKey machineKey = new();

@@ -27,7 +27,7 @@ internal static class LocalPipeTests
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static async Task PipeChecks(Action<bool, string> check)
     {
-        string parent = Path.Combine(Path.GetTempPath(), "ws-pipe-" + Guid.NewGuid().ToString("N")[..8]);
+        string parent = Path.Combine(Path.GetTempPath(), "ag-pipe-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(parent);
         try
         {
@@ -80,7 +80,7 @@ internal static class LocalPipeTests
             check(second is not null, "pipe: a second service on the same pipe name does not start");
 
             // A pipe of another name does not answer for this service: the client asks for its own pipe and gets nothing else.
-            using HttpClient wrong = new(LocalEndpoint.NamedPipe("ws-test-nothing-" + Guid.NewGuid().ToString("N")).CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) };
+            using HttpClient wrong = new(LocalEndpoint.NamedPipe("ag-test-nothing-" + Guid.NewGuid().ToString("N")).CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) };
             System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
             Exception? absent = null;
             try
@@ -94,7 +94,7 @@ internal static class LocalPipeTests
 
             // The command line itself: no service on the pipe is "the service is not running" (exit 6), and nothing was sent anywhere else.
             StringWriter err = new();
-            int code = await LaunchClient.RunAsync(CliArgs.ParseRun(["--secrets", "TOKEN", "--reason", "no service", "--", "anything"], out _)!, rig.Work, LocalEndpoint.NamedPipe("ws-test-nothing-" + Guid.NewGuid().ToString("N")), null, new StringWriter(), err, rig.Machine.Trust);
+            int code = await LaunchClient.RunAsync(CliArgs.ParseRun(["--secrets", "TOKEN", "--reason", "no service", "--", "anything"], out _)!, rig.Work, LocalEndpoint.NamedPipe("ag-test-nothing-" + Guid.NewGuid().ToString("N")), null, new StringWriter(), err, rig.Machine.Trust);
             check(code == LaunchClient.ServiceNotRunning && err.ToString().Contains("not running", StringComparison.OrdinalIgnoreCase), "pipe: a run with no service on the pipe exits 6 and says the service is not running (" + code + ")");
             check(absent is HttpRequestException && clock.Elapsed < TimeSpan.FromSeconds(10), "pipe: with no service on the pipe, the client fails at once with a connection error (it neither waits for ever nor falls back to a port) (" + absent?.GetType().Name + ", " + clock.ElapsedMilliseconds + " ms)");
         }
@@ -131,7 +131,7 @@ internal static class LocalPipeTests
             return;
         }
 
-        string name = "ws-test-" + Guid.NewGuid().ToString("N")[..12];
+        string name = "ag-test-" + Guid.NewGuid().ToString("N")[..12];
         PipeSecurity security = new();
         security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance, AccessControlType.Allow));
         security.SetOwner(user);

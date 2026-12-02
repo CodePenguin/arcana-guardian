@@ -13,7 +13,7 @@ internal static class ManifestTests
 {
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-manifest-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-manifest-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
@@ -50,9 +50,9 @@ internal static class ManifestTests
         check(first.Canonical() == expected, "manifest: the canonical text has a fixed key order (" + first.Canonical() + ")");
         check(first.Version == 1 && first.Admins.Single().Id == id && first.Keys.Count == 1, "manifest: the first manifest is version 2 with the first key as admin");
 
-        Manifest second = first.WithKey(Record(phone, "phone", "ws.example.com"));
+        Manifest second = first.WithKey(Record(phone, "phone", "ag.example.com"));
         check(second.Version == 2 && second.Keys.Count == 2 && second.Keys.Count(key => key.Admin) == 1 && second.Admins.Single().Id == id, "manifest: adding a key is version + 1 and the new key is not admin by default");
-        Manifest twoAdmins = first.WithKey(Record(phone, "phone", "ws.example.com"), true);
+        Manifest twoAdmins = first.WithKey(Record(phone, "phone", "ag.example.com"), true);
         check(twoAdmins.Version == 2 && twoAdmins.Admins.Count == 2 && twoAdmins.Problem() is null && twoAdmins.Canonical().Split("\"admin\":true").Length == 3, "manifest: a key added as an admin is a second admin, in the text (" + twoAdmins.Problem() + ")");
         check(Manifest.Parse(twoAdmins.Canonical(), out string? twoError) is { Admins.Count: 2 } && twoError is null, "manifest: a manifest with two admins parses (" + twoError + ")");
         Manifest older = first.WithKey(Record(phone, "phone") with { Created = Created.AddDays(-1) }, true);

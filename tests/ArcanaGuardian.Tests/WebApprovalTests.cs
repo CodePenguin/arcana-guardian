@@ -140,11 +140,11 @@ internal static partial class WebApprovalTests
         check(!RequestBinding.Compute("n", "t").AsSpan().SequenceEqual(RequestBinding.Compute("m", "t")), "binding: nonce changes it");
         check(!RequestBinding.Compute("n", "t").AsSpan().SequenceEqual(RequestBinding.Compute("n", "u")), "binding: text changes it");
 
-        ApprovalSettings set = new("https://ws.example.com/path", 8123, TimeSpan.FromMinutes(30));
-        check(set.PageOrigin(1) == "https://ws.example.com", "approval settings: origin from baseUrl");
+        ApprovalSettings set = new("https://ag.example.com/path", 8123, TimeSpan.FromMinutes(30));
+        check(set.PageOrigin(1) == "https://ag.example.com", "approval settings: origin from baseUrl");
         check(new ApprovalSettings(null, 0, TimeSpan.FromMinutes(5)).PageOrigin(5123) == "http://localhost:5123", "approval settings: localhost origin");
 
-        string passkeyFolder = Path.Combine(Path.GetTempPath(), "ws-pk-" + Guid.NewGuid().ToString("N"));
+        string passkeyFolder = Path.Combine(Path.GetTempPath(), "ag-pk-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(passkeyFolder);
         try
         {
@@ -156,7 +156,7 @@ internal static partial class WebApprovalTests
             using TestAuthenticator one = TestAuthenticator.ES256();
             using TestAuthenticator two = TestAuthenticator.RS256();
             PasskeyRecord first = one.Record("localhost", "laptop") with { Created = created, Admin = true };
-            PasskeyRecord second = two.Record("ws.example.com", "phone") with { Created = created.AddMinutes(1) };
+            PasskeyRecord second = two.Record("ag.example.com", "phone") with { Created = created.AddMinutes(1) };
             check(store.Add(first) && store.Add(second), "passkeys: add two records");
             IReadOnlyList<PasskeyRecord> loaded = new PasskeyStore(path).All();
             check(loaded.Count == 2 && loaded[0] == first with { Slot = loaded[0].Slot } && loaded[1] == second with { Slot = null }
@@ -343,14 +343,14 @@ internal static partial class WebApprovalTests
     /// </summary>
     private static async Task PasskeyTargetTests(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-target-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-target-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
             using HttpClient client = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
             client.Timeout = TimeSpan.FromSeconds(20);
             int port = FreePort();
-            ApprovalSettings remote = new("https://ws.example.com:" + port, port, TimeSpan.FromSeconds(20));
+            ApprovalSettings remote = new("https://ag.example.com:" + port, port, TimeSpan.FromSeconds(20));
             ApprovalSettings localOnly = remote with { BaseUrl = null };
 
             // Keys only for localhost, baseUrl set. --enroll: approved at localhost, enrolled at the baseUrl host.
@@ -361,7 +361,7 @@ internal static partial class WebApprovalTests
                 check(store.Add(laptop.Record("localhost", "laptop")), "targets passkey: localhost key stored (the admin)");
                 (ApprovalDecision? decision, List<string> lines) = await PasskeyTargetRun(client, store, remote, localOnly, false, item => item.Enroll(), laptop, phone);
                 check(decision is { Approved: true } && lines.Count == 1 && lines[0].StartsWith(AnnouncePrefix + "http://localhost:", StringComparison.Ordinal), "targets passkey: --enroll prints one link (approved at localhost); the page leads on to the baseUrl host, then to the admin signature at localhost (" + decision?.Detail + "; " + string.Join(" | ", lines) + ")");
-                check(store.All().Select(item => (item.Name, item.RpId, item.Admin)).SequenceEqual([("laptop", "localhost", true), ("phone", "ws.example.com", false)]), "targets passkey: the new key is for the baseUrl host and not admin");
+                check(store.All().Select(item => (item.Name, item.RpId, item.Admin)).SequenceEqual([("laptop", "localhost", true), ("phone", "ag.example.com", false)]), "targets passkey: the new key is for the baseUrl host and not admin");
 
                 // The admin key does not work at the baseUrl host, so the phone key cannot approve its removal there.
                 (decision, lines) = await PasskeyTargetRun(client, store, remote, localOnly, false, item => item.Unenroll("phone"), phone, null);
@@ -409,10 +409,10 @@ internal static partial class WebApprovalTests
                 PasskeyStore store = new(Path.Combine(folder, "b.json"));
                 using TestAuthenticator remoteKey = TestAuthenticator.ES256();
                 using TestAuthenticator localKey = TestAuthenticator.RS256();
-                check(store.Add(remoteKey.Record("ws.example.com", "remote")), "targets passkey: baseUrl key stored");
+                check(store.Add(remoteKey.Record("ag.example.com", "remote")), "targets passkey: baseUrl key stored");
                 (ApprovalDecision? decision, List<string> lines) = await PasskeyTargetRun(client, store, remote, localOnly, true, item => item.Enroll(), remoteKey, localKey, newName: "here");
-                check(decision is { Approved: true } && lines.Count == 1 && lines[0].StartsWith(AnnouncePrefix + "https://ws.example.com:" + port + "/a/", StringComparison.Ordinal), "targets passkey: --enroll --local is approved at the baseUrl host, enrolled at localhost, signed at the baseUrl host (" + decision?.Detail + "; " + string.Join(" | ", lines) + ")");
-                check(store.All().Select(item => (item.Name, item.RpId)).SequenceEqual([("remote", "ws.example.com"), ("here", "localhost")]), "targets passkey: the new key is for localhost");
+                check(decision is { Approved: true } && lines.Count == 1 && lines[0].StartsWith(AnnouncePrefix + "https://ag.example.com:" + port + "/a/", StringComparison.Ordinal), "targets passkey: --enroll --local is approved at the baseUrl host, enrolled at localhost, signed at the baseUrl host (" + decision?.Detail + "; " + string.Join(" | ", lines) + ")");
+                check(store.All().Select(item => (item.Name, item.RpId)).SequenceEqual([("remote", "ag.example.com"), ("here", "localhost")]), "targets passkey: the new key is for localhost");
             }
 
             // No key works at either host: deny, name both, open nothing.
@@ -423,9 +423,9 @@ internal static partial class WebApprovalTests
                 using TestAuthenticator second = TestAuthenticator.ES256();
                 check(store.Add(stranger.Record("other.example.com", "stranger")) && store.Add(second.Record("other.example.com", "second")), "targets passkey: unrelated keys stored");
                 (ApprovalDecision? decision, List<string> lines) = await PasskeyTargetRun(client, store, remote, localOnly, useLocal, item => item.Enroll(), stranger, null);
-                check(decision is { Approved: false } && decision.Detail.Contains("localhost", StringComparison.Ordinal) && decision.Detail.Contains("ws.example.com", StringComparison.Ordinal) && lines.Count == 0 && store.All().Count == 2, "targets passkey: no working key denies and names both hosts, local=" + useLocal + " (" + decision?.Detail + ")");
+                check(decision is { Approved: false } && decision.Detail.Contains("localhost", StringComparison.Ordinal) && decision.Detail.Contains("ag.example.com", StringComparison.Ordinal) && lines.Count == 0 && store.All().Count == 2, "targets passkey: no working key denies and names both hosts, local=" + useLocal + " (" + decision?.Detail + ")");
                 (decision, lines) = await PasskeyTargetRun(client, store, remote, localOnly, useLocal, item => item.Unenroll("second"), stranger, null);
-                check(decision is { Approved: false } && decision.Detail.Contains("localhost", StringComparison.Ordinal) && decision.Detail.Contains("ws.example.com", StringComparison.Ordinal) && lines.Count == 0 && store.All().Count == 2, "targets passkey: Unenroll with no working key denies and names both hosts, local=" + useLocal);
+                check(decision is { Approved: false } && decision.Detail.Contains("localhost", StringComparison.Ordinal) && decision.Detail.Contains("ag.example.com", StringComparison.Ordinal) && lines.Count == 0 && store.All().Count == 2, "targets passkey: Unenroll with no working key denies and names both hosts, local=" + useLocal);
             }
 
             // CanProve: by host name, false for an unreadable store.
@@ -434,7 +434,7 @@ internal static partial class WebApprovalTests
                 using TestAuthenticator key = TestAuthenticator.ES256();
                 PasskeyMethod method = new(store, localOnly);
                 check(!method.CanProve("localhost"), "targets passkey: CanProve is false with no keys");
-                check(store.Add(key.Record("localhost", "k")) && method.CanProve("localhost") && !method.CanProve("ws.example.com"), "targets passkey: CanProve follows the host name");
+                check(store.Add(key.Record("localhost", "k")) && method.CanProve("localhost") && !method.CanProve("ag.example.com"), "targets passkey: CanProve follows the host name");
                 File.WriteAllText(Path.Combine(folder, "bad.json"), "not json");
                 check(!new PasskeyMethod(new PasskeyStore(Path.Combine(folder, "bad.json")), localOnly).CanProve("localhost"), "targets passkey: CanProve is false for an unreadable store");
             }
@@ -634,7 +634,7 @@ internal static partial class WebApprovalTests
         (decision, _, _) = await EnrollRun(client, stuck, item => item.Unenroll("phone"), FakeProofMethod.Good);
         check(decision is { Approved: false } && stuck.Calls().SequenceEqual(["ask", "unenroll:phone"]), "enrollment: a method that removes nothing is a denial (" + decision?.Detail + ")");
 
-        FakeEnrollMethod twins = new() { Entries = [new("laptop", "localhost", when), new("laptop", "ws.example.com", when)] };
+        FakeEnrollMethod twins = new() { Entries = [new("laptop", "localhost", when), new("laptop", "ag.example.com", when)] };
         (decision, _, announced) = await EnrollRun(client, twins, item => item.Unenroll("laptop"), FakeProofMethod.Good);
         check(decision is { Approved: false, Detail: "more than one fake has that name" } && announced == 0 && twins.Calls().Length == 0, "enrollment: two entries with the exact name remove nothing (" + decision?.Detail + ")");
 
@@ -768,7 +768,7 @@ internal static partial class WebApprovalTests
 
     private static async Task PasskeyEnrollTests(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-enroll-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-enroll-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -1122,7 +1122,7 @@ internal static partial class WebApprovalTests
 
                 ApprovalDecision? decision;
 
-                foreach (string url in new[] { "http://ws.example.com", "http://localhost.evil.example", "http://127.0.0.1:8080" })
+                foreach (string url in new[] { "http://ag.example.com", "http://localhost.evil.example", "http://127.0.0.1:8080" })
                 {
                     PasskeyMethod insecure = new(store, new ApprovalSettings(url, 0, TimeSpan.FromSeconds(20)), codes.Read);
                     (task, link, _, announced) = await StartEnroll(insecure, "phone");
@@ -1266,7 +1266,7 @@ internal static partial class WebApprovalTests
 
     private static async Task PasskeyMethodTests(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-pkm-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-pkm-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -1286,21 +1286,21 @@ internal static partial class WebApprovalTests
 
             PasskeyStore store = new(Path.Combine(folder, "passkeys.db"));
             PasskeyRecord key = laptop.Record("localhost", "laptop");
-            PasskeyRecord remote = other.Record("ws.example.com", "phone");
+            PasskeyRecord remote = other.Record("ag.example.com", "phone");
             check(store.Add(key) && store.Add(remote), "passkey: records added");
             PasskeyMethod method = new(store, settings);
 
             ProofStart started = method.Start(new ProofContext(bind, "http://localhost:5123"));
             string expectedPayload = "{\"bind\":\"" + Encode(bind) + "\",\"rpId\":\"localhost\",\"timeout\":90000,\"salt\":\"" + store.ForRp("localhost").Single().Slot!.Salt + "\"}";
             check(started.Mode == "webauthn" && started.Payload == expectedPayload, "passkey: Start payload is exact (" + started.Payload + ")");
-            check(method.Start(new ProofContext(bind, "https://ws.example.com")).Payload.Contains("\"rpId\":\"ws.example.com\"", StringComparison.Ordinal), "passkey: https origin uses the keys of its host");
-            check(Throws<ProofUnavailableException>(() => method.Start(new ProofContext(bind, "http://ws.example.com"))) is not null, "passkey: Start refuses http on a host other than localhost");
+            check(method.Start(new ProofContext(bind, "https://ag.example.com")).Payload.Contains("\"rpId\":\"ag.example.com\"", StringComparison.Ordinal), "passkey: https origin uses the keys of its host");
+            check(Throws<ProofUnavailableException>(() => method.Start(new ProofContext(bind, "http://ag.example.com"))) is not null, "passkey: Start refuses http on a host other than localhost");
             check(Throws<ProofUnavailableException>(() => method.Start(new ProofContext(bind, "http://localhost.evil.example"))) is not null, "passkey: Start refuses http on a look-alike host");
             check(Throws<ProofUnavailableException>(() => method.Start(new ProofContext(bind, "not a url"))) is not null, "passkey: Start refuses an origin that is not a URL");
             check(Throws<ProofUnavailableException>(() => method.Start(new ProofContext(bind, "https://nokey.example.com"))) is not null, "passkey: Start refuses a host with no key");
 
             List<EnrolledEntry> enrolled = [.. method.Enrolled()];
-            check(enrolled.Count == 2 && enrolled[0] == new EnrolledEntry("laptop", "localhost", key.Created, true) && !enrolled[1].Admin && enrolled[1].Name == "phone" && enrolled[1].Detail == "ws.example.com", "passkey: Enrolled lists every key with its rpId");
+            check(enrolled.Count == 2 && enrolled[0] == new EnrolledEntry("laptop", "localhost", key.Created, true) && !enrolled[1].Admin && enrolled[1].Name == "phone" && enrolled[1].Detail == "ag.example.com", "passkey: Enrolled lists every key with its rpId");
 
             // Verify directly.
             ProofContext context = new(bind, "http://localhost:5123");
@@ -1313,12 +1313,12 @@ internal static partial class WebApprovalTests
             // For changes only the admin key (the first one) may prove; for runs every enrolled key may.
             PasskeyMethod adminOnly = method.ForAdmin();
             check(adminOnly.AdminOnly && !method.AdminOnly && adminOnly.Start(new ProofContext(bind, "http://localhost:5123")).Payload.Contains("\"rpId\":\"localhost\"", StringComparison.Ordinal), "passkey admin: the admin key can start a change");
-            ProofUnavailableException? notAdmin = Throws<ProofUnavailableException>(() => adminOnly.Start(new ProofContext(bind, "https://ws.example.com")));
+            ProofUnavailableException? notAdmin = Throws<ProofUnavailableException>(() => adminOnly.Start(new ProofContext(bind, "https://ag.example.com")));
             check(notAdmin is not null && notAdmin.Message.Contains("Only an admin passkey", StringComparison.Ordinal) && notAdmin.Message.Contains("\"laptop\"", StringComparison.Ordinal), "passkey admin: a host with only a non-admin key cannot start a change, and the message names the admin keys (" + notAdmin?.Message + ")");
-            check(adminOnly.CanProve("localhost") && !adminOnly.CanProve("ws.example.com") && method.CanProve("ws.example.com"), "passkey admin: CanProve follows the admin key for changes, every key for runs");
-            ProofContext remoteContext = new(bind, "https://ws.example.com");
-            check(adminOnly.Verify(remoteContext, other.Assert(bind, remoteContext.Origin, "ws.example.com", 1)) is { Ok: false, Detail: "unknown passkey" }, "passkey admin: a non-admin key cannot approve a change");
-            check(method.Verify(remoteContext, other.Assert(bind, remoteContext.Origin, "ws.example.com", 2)) is { Ok: true, Detail: "passkey phone verified" }, "passkey admin: a non-admin key approves a run, and the detail has no admin marker");
+            check(adminOnly.CanProve("localhost") && !adminOnly.CanProve("ag.example.com") && method.CanProve("ag.example.com"), "passkey admin: CanProve follows the admin key for changes, every key for runs");
+            ProofContext remoteContext = new(bind, "https://ag.example.com");
+            check(adminOnly.Verify(remoteContext, other.Assert(bind, remoteContext.Origin, "ag.example.com", 1)) is { Ok: false, Detail: "unknown passkey" }, "passkey admin: a non-admin key cannot approve a change");
+            check(method.Verify(remoteContext, other.Assert(bind, remoteContext.Origin, "ag.example.com", 2)) is { Ok: true, Detail: "passkey phone verified" }, "passkey admin: a non-admin key approves a run, and the detail has no admin marker");
             check(!method.Verify(context, laptop.Assert(RequestBinding.Compute("n", "other"), context.Origin, "localhost", 9)).Ok, "passkey: another challenge is refused");
             check(!method.Verify(context, laptop.Assert(bind, "http://localhost:6000", "localhost", 9)).Ok, "passkey: another origin is refused");
             foreach (string junk in new[] { "", "not json", "[]", "null", "{}", "{\"id\":5}", "{\"id\":null}", "{\"id\":\"" + key.Id + "\"}" })
@@ -1357,7 +1357,7 @@ internal static partial class WebApprovalTests
 
     private static void OriginTests(Action<bool, string> check)
     {
-        foreach (string url in new[] { "https://user:pw@ws.example.com/", "https://user@ws.example.com/", "http://:pw@ws.example.com/" })
+        foreach (string url in new[] { "https://user:pw@ag.example.com/", "https://user@ag.example.com/", "http://:pw@ag.example.com/" })
         {
             string? error = (ToolSettings.Defaults with { BaseUrl = url }).Problem();
             check(error is not null && error.Contains("baseUrl", StringComparison.Ordinal), "approval settings: baseUrl with userinfo '" + url + "' is refused");
@@ -1365,11 +1365,11 @@ internal static partial class WebApprovalTests
 
         static string Origin(string url) => new ApprovalSettings(url, 0, TimeSpan.FromMinutes(5)).PageOrigin(1);
 
-        check(Origin("https://user:pw@ws.example.com/x") == "https://ws.example.com", "approval settings: origin drops userinfo");
-        check(Origin("https://ws.example.com:8443/x?y#z") == "https://ws.example.com:8443", "approval settings: origin keeps a non-default port");
-        check(Origin("https://ws.example.com:443/") == "https://ws.example.com", "approval settings: origin drops the default https port");
-        check(Origin("http://ws.example.com:80/") == "http://ws.example.com", "approval settings: origin drops the default http port");
-        check(Origin("http://WS.Example.COM:8080") == "http://ws.example.com:8080", "approval settings: origin host is lower case");
+        check(Origin("https://user:pw@ag.example.com/x") == "https://ag.example.com", "approval settings: origin drops userinfo");
+        check(Origin("https://ag.example.com:8443/x?y#z") == "https://ag.example.com:8443", "approval settings: origin keeps a non-default port");
+        check(Origin("https://ag.example.com:443/") == "https://ag.example.com", "approval settings: origin drops the default https port");
+        check(Origin("http://ag.example.com:80/") == "http://ag.example.com", "approval settings: origin drops the default http port");
+        check(Origin("http://AG.Example.COM:8080") == "http://ag.example.com:8080", "approval settings: origin host is lower case");
         check(Origin("http://[::1]:8080/") == "http://[::1]:8080", "approval settings: IPv6 origin keeps the brackets");
     }
 
@@ -1380,7 +1380,7 @@ internal static partial class WebApprovalTests
     private static async Task RunChainTests(Action<bool, string> check)
     {
         const string Secret = "Chain-Secret-4711";
-        string folder = Path.Combine(Path.GetTempPath(), "ws-chain-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-chain-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -2605,7 +2605,7 @@ internal static partial class WebApprovalTests
     /// <summary>The web app's secret flows: who may continue an entry, how many may be open, and that nothing is stored by starting one.</summary>
     private static void SecretFlowsTests(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-flows-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-flows-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -2659,7 +2659,7 @@ internal static partial class WebApprovalTests
     /// <summary>An entry that nobody finishes loses its server key and sealed values on its own: the sweep, the session ending, the lock and the shutdown all close it, once.</summary>
     private static void SecretFlowsExpiryTests(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-flows-expiry-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-flows-expiry-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -2773,7 +2773,7 @@ internal static partial class WebApprovalTests
 
     private static void PageSettingsFlowTests(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-pageset-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-pageset-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -2786,7 +2786,7 @@ internal static partial class WebApprovalTests
             FlowClock clock = new();
             SecretFlows flows = new(store, db.Audit, () => new PasskeyMethod(new PasskeyStore(db), settings), clock);
             const string Origin = "http://localhost:1";
-            ToolSettings wanted = ToolSettings.Defaults with { Port = 8765, BaseUrl = "https://ws.example.com", TimeoutMinutes = 12 };
+            ToolSettings wanted = ToolSettings.Defaults with { Port = 8765, BaseUrl = "https://ag.example.com", TimeoutMinutes = 12 };
 
             string Proof(SettingsChangeDto change, TestAuthenticator key)
             {
@@ -2801,7 +2801,7 @@ internal static partial class WebApprovalTests
 
             long version = TestState.Current(db)!.Version;
             (SettingsChangeDto? change, _) = flows.StartSettings(wanted, "s1", Origin);
-            check(change is not null && change.Text.Contains("port 0 -> 8765", StringComparison.Ordinal) && change.Text.Contains("baseUrl none -> https://ws.example.com", StringComparison.Ordinal), "page settings: the text names every change");
+            check(change is not null && change.Text.Contains("port 0 -> 8765", StringComparison.Ordinal) && change.Text.Contains("baseUrl none -> https://ag.example.com", StringComparison.Ordinal), "page settings: the text names every change");
             check(Manifest.Parse(change!.Manifest, out _) is { } next && next.Settings == wanted && next.Version == version + 1, "page settings: the state to sign has the new values and the next version");
             check(ToolSettings.Load(db, out _) == ToolSettings.Defaults, "page settings: starting a change stores nothing");
             check(flows.SaveSettings(change.Id, "s2", Proof(change, laptop)) is null && flows.Cancel(change.Id, "s2") == false, "page settings: another session cannot save or cancel the change");
@@ -2844,7 +2844,7 @@ internal static partial class WebApprovalTests
     /// <summary>Entering and removing secrets in the web app's flows: the values are sealed in the browser, one passkey assertion covers them and the new state, and any doubt stores nothing.</summary>
     private static void SecretEntryTests(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-secrets-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-secrets-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {

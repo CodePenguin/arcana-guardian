@@ -28,7 +28,7 @@ internal static class ProviderReconcileScheduleTests
 
     private sealed class Rig : IDisposable
     {
-        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ws-providerreconcile-" + Guid.NewGuid().ToString("N"));
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "ag-providerreconcile-" + Guid.NewGuid().ToString("N"));
         private readonly Dictionary<Guid, FakeProviderAdapter> _adapters = [];
 
         public Rig()

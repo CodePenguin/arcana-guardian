@@ -649,7 +649,7 @@ internal static class Scenarios7
     /// <summary>
     /// Enroll across hosts cannot run end to end in a browser: the program refuses a page on any host but localhost unless it is
     /// https ("Passkeys need an https address or localhost"), and the test server speaks http only. Chromium would accept
-    /// http://ws.localhost (a secure context, resolved to loopback), but the guard is the program's. So this covers what a
+    /// http://ag-test.localhost (a secure context, resolved to loopback), but the guard is the program's. So this covers what a
     /// browser can reach: the one link and the admin approval at localhost, then the refusal at the step that needs the new
     /// host, with nothing enrolled. The server side of the full cross-host flow is covered by OneFlowTests.CrossHostEnroll.
     /// </summary>
@@ -672,7 +672,7 @@ internal static class Scenarios7
 
         using Cmd<ApprovalDecision> cmd = new((port, o, e) =>
         {
-            ApprovalSettings remote = new("http://ws.localhost:" + port, port, TimeSpan.FromSeconds(60));
+            ApprovalSettings remote = new("http://ag-test.localhost:" + port, port, TimeSpan.FromSeconds(60));
             (EnrollmentTarget primary, EnrollmentTarget other) = CommandWiring.Targets(rig.State, remote, TerminalPrompt.Line, CommandWiring.CodeReader("Press Ctrl+C to cancel."));
 
             ApprovalDecision decision = new Enrollment(primary, other, TerminalPrompt.Line, rig.State.Audit).Enroll();
@@ -696,7 +696,7 @@ internal static class Scenarios7
         {
             try
             {
-                await c.Page.WaitForURLAsync(url => url.StartsWith("http://ws.localhost:", StringComparison.Ordinal)
+                await c.Page.WaitForURLAsync(url => url.StartsWith("http://ag-test.localhost:", StringComparison.Ordinal)
                     || url.StartsWith("chrome-error:", StringComparison.Ordinal), new() { WaitUntil = WaitUntilState.Commit, Timeout = 10000 });
             }
             catch (PlaywrightException error) when (error.Message.Contains("ERR_CONNECTION_REFUSED", StringComparison.Ordinal))

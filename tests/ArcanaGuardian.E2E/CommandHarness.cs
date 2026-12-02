@@ -15,7 +15,7 @@ internal sealed class CommandRun : IDisposable
     private readonly StringWriter _stderr = new();
     private readonly TaskCompletionSource<string> _link = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<string> _typed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public string Folder { get; } = Path.Combine(Path.GetTempPath(), "ws-e2e-" + Guid.NewGuid().ToString("N"));
+    public string Folder { get; } = Path.Combine(Path.GetTempPath(), "ag-e2e-" + Guid.NewGuid().ToString("N"));
     public StateDatabase State { get; }
     public Task<ConfigChange> Result { get; }
     public int Port { get; } = FreePort();

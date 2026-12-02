@@ -13,7 +13,7 @@ internal static class MachineDiagnosticsTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-diagnostics-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-diagnostics-" + Guid.NewGuid().ToString("N"));
         string path = Path.Combine(root, "outbox", "pending.json");
         const string fingerprint = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         DateTimeOffset recorded = DateTimeOffset.UtcNow.AddHours(-2);

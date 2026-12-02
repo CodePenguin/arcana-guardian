@@ -13,7 +13,7 @@ internal static class AuthenticatorEditingTests
             && AuthenticatorCode.SetupKey("12345678901234567890"u8) == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
             "authenticator app: the six-digit RFC test vector and Base32 setup key match");
 
-        string root = Directory.CreateTempSubdirectory("ws-authenticator-editing-").FullName;
+        string root = Directory.CreateTempSubdirectory("ag-authenticator-editing-").FullName;
         try
         {
             using AdminApp app = new(root);

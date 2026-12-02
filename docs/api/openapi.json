@@ -1,4 +1,4 @@
-﻿{
+{
   "openapi": "3.1.0",
   "info": {
     "title": "Arcana Guardian authority administration API",
@@ -12460,13 +12460,13 @@
       "sessionCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "ws_session",
+        "name": "ag_session",
         "description": "A read-only browser session (admin or approval scope; HttpOnly, SameSite=Strict, path /api/v1). The value is bound to the service port. Alone it is not enough: the request must also carry the session\u0027s own secret (antiForgery)."
       },
       "browserCookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "ws_pre",
+        "name": "ag_pre",
         "description": "The browser\u0027s pre-session cookie (HttpOnly, SameSite=Strict, path /api/v1), made by POST /browser; with it, the anti-forgery value of POST /browser."
       },
       "antiForgery": {

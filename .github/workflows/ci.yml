@@ -33,6 +33,10 @@ jobs:
         node-version: 22 # the .NET build builds the administration web application; pinned so runner images cannot drift
     - name: Build
       run: dotnet build arcana-guardian.slnx
+    - name: Install NSS tools
+      # The NSS trust checks run against a real disposable certificate database.
+      if: runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y libnss3-tools
     - name: Test
       # The runner prints "N passed, M failed" and exits non-zero when anything failed.
       run: dotnet run --no-build --project tests/ArcanaGuardian.Tests
@@ -162,3 +166,17 @@ jobs:
     - name: Scenarios
       # Ends with ALL PASSED and exits non-zero when a scenario failed.
       run: dotnet run --no-build --project tests/ArcanaGuardian.E2E
+    - name: Production HTTPS scenario (Chromium and Firefox)
+      # The real browser listener with ordinary certificate validation, in disposable NSS databases under an isolated HOME. No trust is shared with the runner.
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update && sudo apt-get install -y libnss3-tools
+        pwsh tests/ArcanaGuardian.E2E/bin/Debug/net10.0/playwright.ps1 install --with-deps firefox
+        export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+        export HOME="$RUNNER_TEMP/browser-home"
+        mkdir -p "$HOME/.pki/nssdb" "$HOME/firefox-profile"
+        certutil -N -d "sql:$HOME/.pki/nssdb" --empty-password
+        certutil -N -d "sql:$HOME/firefox-profile" --empty-password
+        dotnet run --no-build --project tests/ArcanaGuardian.E2E -- --browser-https "$HOME/.pki/nssdb"
+        dotnet run --no-build --project tests/ArcanaGuardian.E2E -- --browser-https firefox "$HOME/firefox-profile"
+      shell: bash

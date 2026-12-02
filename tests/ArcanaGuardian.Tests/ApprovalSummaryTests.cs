@@ -99,7 +99,7 @@ internal static class ApprovalSummaryTests
 
     private static void ScriptOperands(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-operand-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-operand-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -171,7 +171,7 @@ internal static class ApprovalSummaryTests
         ScriptView ascii = ScriptView.FromBytes("abc"u8.ToArray(), "x");
         check(bom.Bom && !bom.NonAscii && accent.NonAscii && !accent.Bom && !ascii.Bom && !ascii.NonAscii, "round4: a script view records a BOM and non-ASCII bytes");
 
-        string folder = Path.Combine(Path.GetTempPath(), "ws-r4-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-r4-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         string audit = Path.Combine(folder, "audit.db");
         Dictionary<string, string> values = new() { ["DB_URL"] = "Summary-Secret-1234" };
@@ -294,7 +294,7 @@ internal static class ApprovalSummaryTests
             return;
         }
 
-        string root = Path.Combine(Path.GetTempPath(), "ws-r5-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-r5-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         string audit = Path.Combine(root, "audit.db");
         Dictionary<string, string> values = new() { ["DB_URL"] = "Summary-Secret-1234" };
@@ -384,7 +384,7 @@ internal static class ApprovalSummaryTests
 
     private static async Task Hardening(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-harden-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-harden-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         string audit = Path.Combine(folder, "audit.db");
         Dictionary<string, string> values = new() { ["DB_URL"] = "Summary-Secret-1234" };
@@ -1216,7 +1216,7 @@ internal static class ApprovalSummaryTests
 
     private static void Files(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-summary-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-summary-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -1251,7 +1251,7 @@ internal static class ApprovalSummaryTests
 
     private static async Task Runs(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-summary-run-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-summary-run-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         string audit = Path.Combine(folder, "audit.db");
         Dictionary<string, string> values = new() { ["DB_URL"] = "Summary-Secret-1234" };

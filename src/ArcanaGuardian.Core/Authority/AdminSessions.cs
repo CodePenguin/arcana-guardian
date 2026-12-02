@@ -65,9 +65,9 @@ public enum LoginState
 /// </summary>
 public sealed class AdminSessions(TimeProvider clock, Func<(TimeSpan Idle, TimeSpan Absolute)> timeouts)
 {
-    public const string SessionCookie = "ws_session";
-    public const string LoginCookie = "ws_login";
-    public const string BrowserCookie = "ws_pre";
+    public const string SessionCookie = "ag_session";
+    public const string LoginCookie = "ag_login";
+    public const string BrowserCookie = "ag_pre";
 
     /// <summary>The most sessions at once and the most unclaimed logins; more are refused, oldest first for logins.</summary>
     public const int MaxSessions = 8;

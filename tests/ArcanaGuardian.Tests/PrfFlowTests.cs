@@ -53,7 +53,7 @@ internal static partial class WebApprovalTests
 
     internal static async Task PrfFlows(Action<bool, string> check)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "ws-prf-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "ag-prf-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {

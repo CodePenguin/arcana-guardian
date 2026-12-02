@@ -20,7 +20,7 @@ internal static class OneFlowTests
 
     public static async Task Run(Action<bool, string> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ws-oneflow-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "ag-oneflow-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
@@ -226,7 +226,7 @@ internal static class OneFlowTests
         {
             RecoveryTests.World w = RecoveryTests.NewWorld(root, laptop);
             int port = FreePort();
-            ApprovalSettings remote = new("https://ws.example.com:" + port, port, TimeSpan.FromSeconds(20));
+            ApprovalSettings remote = new("https://ag.example.com:" + port, port, TimeSpan.FromSeconds(20));
             ApprovalSettings localOnly = remote with { BaseUrl = null };
             int codeAskedAtSign = -1;
             Rig rig = new((announce, read) =>
@@ -243,9 +243,9 @@ internal static class OneFlowTests
             (int status1, string body1) = one is null ? (0, "") : TestState.Approve(client, one.Value.Url, one.Value.Origin, "localhost", laptop);
             string? next1 = RecoveryTests.Member(body1, "next");
             (string Url, string Origin)? two = Next(body1);
-            check(status1 == 200 && next1 is not null && new Uri(next1).Host == "ws.example.com" && new Uri(next1).Port == port && next1.Contains("/e/", StringComparison.Ordinal), "enroll cross host: the approval reply's next is the enrollment page at the baseUrl host (" + next1 + ")");
+            check(status1 == 200 && next1 is not null && new Uri(next1).Host == "ag.example.com" && new Uri(next1).Port == port && next1.Contains("/e/", StringComparison.Ordinal), "enroll cross host: the approval reply's next is the enrollment page at the baseUrl host (" + next1 + ")");
 
-            (string page, string reply) = two is null ? ("", "") : Create(client, two.Value, phone, "ws.example.com", "phone", admin);
+            (string page, string reply) = two is null ? ("", "") : Create(client, two.Value, phone, "ag.example.com", "phone", admin);
             string? next2 = RecoveryTests.Member(reply, "next");
             (string Url, string Origin)? three = Next(reply);
             check(next2 is not null && new Uri(next2).Host == "localhost" && new Uri(next2).Port == port && next2.Contains("/a/", StringComparison.Ordinal) && !reply.Contains("\"code\"", StringComparison.Ordinal), "enroll cross host: the create reply leads to the admin key's host and holds no code (" + reply + ")");
@@ -272,7 +272,7 @@ internal static class OneFlowTests
             ApprovalDecision result = rig.Result();
             SqliteConnection.ClearAllPools();
             PasskeyStore store = new(w.Db);
-            check(result.Approved && store.All().Select(item => (item.Name, item.RpId, item.Admin)).SequenceEqual([("laptop", "localhost", true), ("phone", "ws.example.com", admin)]), "enroll cross host: done, the new key is for the baseUrl host (admin=" + admin + "; " + result.Detail + ")");
+            check(result.Approved && store.All().Select(item => (item.Name, item.RpId, item.Admin)).SequenceEqual([("laptop", "localhost", true), ("phone", "ag.example.com", admin)]), "enroll cross host: done, the new key is for the baseUrl host (admin=" + admin + "; " + result.Detail + ")");
             check(rig.Links == 1 && !RecoveryTests.Holds([rig.All, pageOne, page, reply, pageThree, body3, result.Detail], ["Go back to the terminal", "go back to the terminal"]) && codeAskedAtSign <= 1, "enroll cross host: the terminal gets exactly one link line (" + rig.Links + ")");
         }
 
@@ -515,7 +515,7 @@ internal static class OneFlowTests
         {
             RecoveryTests.World w = RecoveryTests.NewWorld(root, laptop);
             int port = FreePort();
-            ApprovalSettings remote = new("https://ws.example.com:" + port, port, TimeSpan.FromSeconds(20));
+            ApprovalSettings remote = new("https://ag.example.com:" + port, port, TimeSpan.FromSeconds(20));
             ApprovalSettings localOnly = remote with { BaseUrl = null };
             Rig rig = new((announce, read) =>
             {
@@ -527,7 +527,7 @@ internal static class OneFlowTests
             (string Url, string Origin)? one = rig.First();
             (_, string body1) = one is null ? (0, "") : TestState.Approve(client, one.Value.Url, one.Value.Origin, "localhost", laptop);
             (string Url, string Origin)? two = Next(body1);
-            (_, string reply) = two is null ? ("", "") : Create(client, two.Value, phone, "ws.example.com", "phone", false);
+            (_, string reply) = two is null ? ("", "") : Create(client, two.Value, phone, "ag.example.com", "phone", false);
             string created = LastCreate;
             (string Url, string Origin)? three = Next(reply);
             (int again, string againReply) = two is null ? (0, "") : TestState.Post(client, two.Value.Url + "/create", created);
