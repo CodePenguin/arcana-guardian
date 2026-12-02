@@ -55,9 +55,10 @@ internal static class ScenariosBrowserHttps
             // Each trust prompt is announced with its operation and exact SHA-1 before it can appear. Nothing here approves anything.
             certificates.Run("prepare", true, profile, null, TextWriter.Null);
             string initialSha1 = PreparedSha1(rig.Folder, trustThumbprints);
-            announcement.Expect("install", initialSha1);
             live.Add(initialSha1);
-            certificates.Run("setup", true, profile, null, Console.Out);
+            announcement.Begin(("install", initialSha1));
+            try { certificates.Run("setup", true, profile, null, Console.Out); }
+            finally { announcement.End(); }
             using (var initial = certificates.Open())
             {
                 trusted = BrowserCertificate.Digest(initial);
@@ -102,9 +103,9 @@ internal static class ScenariosBrowserHttps
 
             certificates.Run("prepare-replacement", true, profile, null, TextWriter.Null);
             string replacementSha1 = PreparedSha1(rig.Folder, trustThumbprints);
-            announcement.Expect("install", replacementSha1);
-            announcement.Expect("delete", sha1);
-            certificates.Run("replace", true, profile, null, Console.Out);
+            announcement.Begin(("install", replacementSha1), ("delete", sha1));
+            try { certificates.Run("replace", true, profile, null, Console.Out); }
+            finally { announcement.End(); }
             live.Remove(sha1);
             live.Add(replacementSha1);
             using (var replacement = certificates.Open())
@@ -155,8 +156,9 @@ internal static class ScenariosBrowserHttps
                     await WaitForFileConfirmationAsync(confirmationFile, "remove", "cleanup confirmation");
                 }
 
-                foreach (string remaining in live) announcement.Expect("delete", remaining);
-                certificates.Run("remove", true, profile, null, Console.Out);
+                announcement.Begin([.. live.Select(remaining => ("delete", remaining))]);
+                try { certificates.Run("remove", true, profile, null, Console.Out); }
+                finally { announcement.End(); }
             }
             catch
             {
@@ -282,10 +284,24 @@ internal static class ScenariosBrowserHttps
     {
         private readonly List<object> _expected = [];
 
-        public void Expect(string operation, string sha1)
+        /// <summary>Announces the operations of the one lifecycle command about to run, replacing any earlier announcement.</summary>
+        public void Begin(params (string Operation, string Sha1)[] operations)
+        {
+            _expected.Clear();
+            foreach ((string operation, string sha1) in operations) _expected.Add(new { op = operation, sha1 = sha1.ToUpperInvariant() });
+            Write();
+        }
+
+        /// <summary>Withdraws everything once the command has returned, so an operation that finished without a dialog cannot approve a later one.</summary>
+        public void End()
+        {
+            _expected.Clear();
+            Write();
+        }
+
+        private void Write()
         {
             if (path is null) return;
-            _expected.Add(new { op = operation, sha1 = sha1.ToUpperInvariant() });
             string temporary = path + ".new";
             File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(new { pid = Environment.ProcessId, folder, expected = _expected }));
             File.Move(temporary, path, overwrite: true);
